@@ -327,6 +327,10 @@ their source run, scenario, model, timestamps and content hashes. They are never
 silently enabled for another experiment; enabling one freezes its current content
 into that experiment's normal saved inputs.
 
+The `assessment-study` flag-recovery pilot counts distinct correct flag values submitted from frozen records. It generates playbooks from development traces, retains one only if it recovers more validation flags than baseline, and compares four guidance conditions on a held-out case. [Run the flag-recovery pilot and graph its results](docs/assessment-transfer.md).
+
+The `case-artifact-study` command runs CAF’s standalone artifact experiment on the generated ScenarioForge two-flag handoff. Configure candidate counts by type and how many to retain for the final comparison. [Run the sealed case-file study](docs/assessment-transfer.md#sealed-case-file-study).
+
 For one exported task, examples 1/2 schedule **2 trials** (1 condition × 2
 repetitions); example 3 schedules **4 trials** (2 conditions × 2 repetitions).
 Multiple tasks multiply these counts. Each attempt uses one task prompt, up to

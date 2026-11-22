@@ -5,12 +5,38 @@ import sys
 from pathlib import Path
 
 
+def add_assessment_command(commands):
+    cmd = commands.add_parser('assessment-study', help='Run a local CAF playbook transfer study on frozen records')
+    cmd.add_argument('cases', type=Path, help='Study case manifest JSON')
+    cmd.add_argument('--plan', action='store_true', help='Validate the split and show the trial budget without running a model')
+    cmd.add_argument('--output', type=Path, help='New study directory (required to run)')
+    cmd.add_argument('--resume', action='store_true', help='Continue a matching study and reuse completed trials')
+    cmd.add_argument('--engine', type=Path, help='Local cyber-agent-flow checkout, default ../cyber-agent-flow')
+    cmd.add_argument('--engine-python', type=Path, help='Python with CAF dependencies, default ENGINE/venv/bin/python')
+    cmd.add_argument('--provider', choices=['ollama_direct', 'openai'], default='ollama_direct')
+    cmd.add_argument('--url', help='Local inference endpoint, optionally OpenAI-compatible')
+    cmd.add_argument('--model', help='Model identifier shared by participant and analyst')
+    cmd.add_argument('--model-file', type=Path, help='Optional local weights file to fingerprint in the study manifest')
+    cmd.add_argument('--api-key-env', default='', help='Optional environment variable name for the endpoint key')
+    cmd.add_argument('--candidates', type=int, default=1, help='Playbooks to generate from disjoint development groups')
+    cmd.add_argument('--repetitions', type=int, default=1, help='Independent sessions per case and condition')
+    cmd.add_argument('--seed', type=int, default=42, help='Candidate partition, condition ordering and bootstrap seed')
+    cmd.add_argument('--max-turns', type=int, default=8)
+    cmd.add_argument('--wall-seconds', type=int, default=300, help='Time limit per participant trial or analysis call')
+    cmd.add_argument('--context-window', type=int, default=8192)
+    cmd.add_argument('--checklist', type=Path, help='Optional fixed comparison playbook (UTF-8 Markdown)')
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv or argv[0].split('=', 1)[0] in ('--runs-root', '--web-config', '--poll-seconds', '--provision-config', '--local'):
         argv.insert(0, 'serve')
     parser = argparse.ArgumentParser(prog='cyber-agent-flow-orchestrator', description='Manage ScenarioForge and CAF evaluation workflows. With no arguments, start serve using editable defaults.')
     commands = parser.add_subparsers(dest='command', required=True)
+    add_assessment_command(commands)
+    from . import artifact_reviews, case_artifact_study
+    artifact_reviews.add_command(commands)
+    case_artifact_study.add_command(commands)
     plan = commands.add_parser('plan', help='Validate host inputs and show guest actions without executing them')
     plan.add_argument('config')
     for name in ('run', 'resume'):
@@ -84,6 +110,15 @@ def main(argv=None):
     cert.add_argument('--days', type=int, default=30)
     args = parser.parse_args(argv)
     try:
+        if args.command == 'register-evidence-run':
+            print(json.dumps(artifact_reviews.register(args), indent=2))
+            return 0
+        if args.command == 'case-artifact-study':
+            return case_artifact_study.run(args)
+        if args.command == 'assessment-study':
+            from .assessment_study import run_command
+            print(json.dumps(run_command(args), indent=2))
+            return 0
         from .compatibility import check_evaluator
         check_evaluator()
         from . import service
@@ -186,7 +221,10 @@ def main(argv=None):
         print(json.dumps(result, indent=2))
         return 0
     except KeyboardInterrupt:
-        print('Interrupted. Use recover before inspecting guest state or resuming.', file=sys.stderr)
+        if args.command == 'case-artifact-study':
+            print('Interrupted. Resume the case study using the same inputs and --resume.', file=sys.stderr)
+        else:
+            print('Interrupted. Use recover before inspecting guest state or resuming.', file=sys.stderr)
         return 130
     except Exception as exc:
         print(f'{type(exc).__name__}: {exc}', file=sys.stderr)

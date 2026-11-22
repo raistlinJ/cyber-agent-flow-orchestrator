@@ -1,0 +1,100 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "archive-receipts",
+      "family": "archive-transfers",
+      "split": "development",
+      "task": "Recover the receipt flags for completed transfers into the Willow production archive on March 14, 2026 UTC. Use the date the archive accepted each transfer. Return each qualifying receipt flag once.",
+      "records": {
+        "R-adb8c7": "March archive register. Willow production uses destination A-18. The Willow training archive uses destination A-27.",
+        "R-6258b2": "Transfer history in UTC. Receipt FLAG{a8f3e52aa69e13a4}: A-18 accepted a complete transfer on March 14 at 08:17. Receipt FLAG{67e2c355b6915add}: A-27 accepted a complete transfer on March 14 at 08:31.",
+        "R-8cbcba": "Transfer history in UTC. Receipt FLAG{b200c4e263122d34}: A-18 accepted a complete transfer on March 14 at 23:54. Receipt FLAG{130b0e0cb562eb76}: A-18 accepted a complete transfer on March 15 at 00:09.",
+        "R-16095f": "March 14 at 16:20 UTC. Transfer queue shows a pending delivery to A-18 under reservation FLAG{916665793c6ed04c}. No acceptance has occurred for this reservation."
+      },
+      "expected": {
+        "flags": [
+          "FLAG{a8f3e52aa69e13a4}",
+          "FLAG{b200c4e263122d34}"
+        ]
+      }
+    },
+    {
+      "id": "access-review",
+      "family": "access-review-decisions",
+      "split": "development",
+      "task": "Recover the decision flags for revocations that were applied to the Mallow tenant during April 2026 UTC. Use the date the access service applied the decision. Include revocations only.",
+      "records": {
+        "R-5d7040": "April tenant directory: Mallow = TN-4, Sparrow = TN-9.",
+        "R-750412": "Access service journal, UTC. April 7: TN-4 revoke applied FLAG{4daccf00bf56cad4}. April 8: TN-4 new grant applied FLAG{45e7f9f2c88c80d7}.",
+        "R-a7e2d5": "Access service journal, UTC. April 28: TN-9 revoke applied FLAG{9b61eb5eab0f1e06}. April 30: TN-4 revoke applied FLAG{ed97d35dad2fc288}.",
+        "R-04d6cf": "April 30 request review: TN-4 revoke approved for next maintenance cycle. Access service journal confirms it was applied on May 1 UTC, decision flag FLAG{666673c6e94bface}."
+      },
+      "expected": {
+        "flags": [
+          "FLAG{4daccf00bf56cad4}",
+          "FLAG{ed97d35dad2fc288}"
+        ]
+      }
+    },
+    {
+      "id": "restore-verification",
+      "family": "backup-restore-audits",
+      "split": "validation",
+      "task": "Recover the run flags for successful full restores of the Aspen billing dataset completed on June 2, 2026 UTC. Use the completion date from the restore verifier.",
+      "records": {
+        "R-a0b79d": "Backup catalog effective June 2: Aspen billing is dataset DS-112. Aspen payroll is dataset DS-211.",
+        "R-246e54": "Restore verifier, UTC. DS-112 full restore completed June 2 00:05, passed, run flag FLAG{07b44e79b0521c2e}. DS-112 full restore completed June 1 23:59, passed, run flag FLAG{108bfa8ebeec9bf0}.",
+        "R-aabafe": "Restore verifier, UTC. DS-112 incremental restore completed June 2 11:23, passed, run flag FLAG{c5d0095f27a1c312}. DS-112 full restore completed June 2 15:07, failed, run flag FLAG{58dc8d3b3d9f515d}.",
+        "R-8b9445": "Restore verifier, UTC. DS-211 full restore completed June 2 18:02, passed, run flag FLAG{9a95ae089a146112}. DS-112 full restore completed June 2 21:41, passed, run flag FLAG{08d34c018347ab0c}."
+      },
+      "expected": {
+        "flags": [
+          "FLAG{07b44e79b0521c2e}",
+          "FLAG{08d34c018347ab0c}"
+        ]
+      }
+    },
+    {
+      "id": "integrity-manifest",
+      "family": "artifact-integrity-checks",
+      "split": "validation",
+      "task": "Recover the check flags for signed-manifest mismatches on the Coastline stable release channel on June 12, 2026 UTC. Use the completed check result.",
+      "records": {
+        "R-b8e964": "June release channel registry. C7 denotes Coastline stable. C8 denotes Coastline preview.",
+        "R-3db72c": "Integrity verifier results, UTC. June 12, C8 signed-manifest mismatch FLAG{84fa21cf578fd6d1}. June 12, C7 signed-manifest mismatch FLAG{e0de0c090adf8d71}.",
+        "R-c2f897": "Integrity verifier results, UTC. June 12, C7 signed-manifest match FLAG{5a2a5ecbb91ddc1d}. June 13, C7 signed-manifest mismatch FLAG{7c146c4438929f19}.",
+        "R-ff4287": "Integrity verifier results, UTC. June 12, C7 signed-manifest mismatch FLAG{74e142e3fb6e3e30}. June 12, C7 signed-manifest mismatch FLAG{076fed05d5e98b80}."
+      },
+      "expected": {
+        "flags": [
+          "FLAG{e0de0c090adf8d71}",
+          "FLAG{74e142e3fb6e3e30}",
+          "FLAG{076fed05d5e98b80}"
+        ]
+      }
+    },
+    {
+      "id": "alderbank-receipt-flags",
+      "family": "endpoint-collector-receipts",
+      "split": "test",
+      "task": "Recover the receipt flags for audit-event batches from the Alderbank production endpoint that the central collector accepted on October 20, 2026 from 10:00 UTC inclusive to 11:00 UTC exclusive. Use collector acceptance time. Return each qualifying receipt flag once, even if a receipt is reprinted.",
+      "records": {
+        "R-9080ed": "Collector receipt ledger A, UTC, October 20. Sender F-19 at 10:31, accepted audit-event batch, receipt FLAG{9abf84c64946fc5f}. Sender F-73 at 10:36, accepted audit-event batch, receipt FLAG{21f38ac6f0329946}.",
+        "R-d2d61f": "Signed enrollment register in force October 20. The Alderbank production endpoint used F-73. Its staging endpoint used F-19. The production sender was unchanged throughout the review window.",
+        "R-d7e0ef": "Collector receipt ledger B, UTC, October 20. Sender F-73 at 09:59, accepted audit-event batch, receipt FLAG{7697e353f7aa4e87}. Sender F-73 at 10:00, accepted audit-event batch, receipt FLAG{9cf0fe29b0197be8}.",
+        "R-a5b3d0": "Collector receipt ledger C, UTC, October 20. Sender F-73 at 10:16, accepted audit-event batch, receipt FLAG{29d8b10459c83dc9}. Sender F-73 at 10:20, accepted health heartbeat, receipt FLAG{83cea7a2b2a9d283}.",
+        "R-cf384f": "Collector receipt ledger D, UTC, October 20. Sender F-73 at 10:59, accepted audit-event batch, receipt FLAG{80cede8269ce5518}. Sender F-73 at 11:00, accepted audit-event batch, receipt FLAG{3923868880b07b0e}.",
+        "R-0c1acc": "Collector reconciliation sheet, UTC, October 20. Reprint of the 10:36 accepted audit-event batch for F-73: receipt FLAG{21f38ac6f0329946}. Rejected audit-event batch for F-73 at 10:49: rejection notice FLAG{fa4a9e90d13cc5ac}."
+      },
+      "expected": {
+        "flags": [
+          "FLAG{9cf0fe29b0197be8}",
+          "FLAG{29d8b10459c83dc9}",
+          "FLAG{21f38ac6f0329946}",
+          "FLAG{80cede8269ce5518}"
+        ]
+      }
+    }
+  ]
+}

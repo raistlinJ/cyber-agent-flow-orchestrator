@@ -207,6 +207,8 @@ At each CAF between-turn callback, the host freezes actual execution evidence. O
 
 Ordinary hints are released after the configured number of turns without newly satisfied criteria (default 2, always smaller than the maximum agent turns). The configured max-tries threshold releases only that current step's walkthrough and answer. Known future flags are withheld. Hints and solutions do not mark a challenge complete; the monitor still needs observed execution evidence. Once essential criteria are complete, assistance stops. In Both mode, an incorrect final format can receive a format-only retry without revealing the answer.
 
+The evaluator phrases structured coaching as a short message to CAF using the authored hint and any cited progress observation. The progress view and `assistance.json` show the released wording. The run bundle also preserves its source and citations.
+
 A missing trace, invalid verdict, exceeded monitor limit or unavailable judge leaves checkpoint status unverified and releases no assistance for that checkpoint. Monitor errors do not manufacture a pass or replace the final scorer. Turning monitoring off retains the basic hint policy; it does not provide rubric-verified intermediate status.
 
 Checkpoint inference and transfers consume the trial's wall-clock budget. Defaults are 20 seconds per check (including evidence capture), at most 32 model-reviewed checkpoints, and an 8 MiB evidence snapshot limit. Judge turn/token limits also bound each review. Configure enough trial time for these calls. Checkpoint time, calls, usage, optional priced cost and errors are reported separately; final judging still happens after worker collection.

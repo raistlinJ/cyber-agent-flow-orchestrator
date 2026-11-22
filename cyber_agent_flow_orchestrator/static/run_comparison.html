@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Compare run performance · CAF Orchestrator</title>
+  <link rel="stylesheet" href="/style.css"><script src="/http.js" defer></script><script src="/run_comparison.js" defer></script>
+</head>
+<body class="workspace">
+<header><a class="brand" href="/#experiments"><span class="brand-mark">C</span> CYBER AGENT FLOW <span class="brand-divider">/</span> Orchestrator</a></header>
+<main>
+  <p><a href="/#experiments">← Experiments</a></p>
+  <h1>Compare run performance</h1>
+  <section aria-labelledby="select-title">
+    <div class="section-title"><h2 id="select-title">Select runs</h2><button id="compare" type="button" disabled>Compare selected runs</button></div>
+    <fieldset class="panel" id="run-options"><legend>Saved results</legend></fieldset>
+    <p id="comparison-status" role="status" class="small" aria-live="polite">Loading your runs…</p>
+  </section>
+  <section id="comparison-results" aria-labelledby="results-title" hidden>
+    <div class="section-title"><h2 id="results-title" tabindex="-1">Performance by condition</h2></div>
+    <p>Each cell uses trials with a recorded measurement. A dash means the measurement is unavailable. Rerun attempts count once per trial.</p>
+    <div class="panel scroll"><table><thead><tr>
+      <th scope="col">Run</th><th scope="col">Condition</th><th scope="col">Trials</th><th scope="col">Flags in final answer</th>
+      <th scope="col">Flags credited</th><th scope="col">Flags in telemetry</th><th scope="col">Valid flag format</th>
+      <th scope="col">Verified successes</th><th scope="col">Mean evaluator score</th><th scope="col">Hints released</th><th scope="col">Solutions released</th><th scope="col">Mean elapsed time</th>
+    </tr></thead><tbody id="performance-rows"></tbody></table></div>
+    <p class="small">Flag counts are summed across trials. A correct flag can appear in an answer even when its format loses verifier credit. Runs with different scenarios, tools, or budgets are descriptive comparisons. <a href="/#studies">Open Studies for a matched comparison.</a></p>
+  </section>
+</main>
+</body></html>

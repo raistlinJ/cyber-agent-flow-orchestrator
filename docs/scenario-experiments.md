@@ -84,6 +84,23 @@ guidance consumed by CAF; it is not an unreviewed executable MCP tool. Analysis
 runs on the participant VM with its frozen provider, endpoint, model and guest API
 credential. Update the participant CAF checkout before using this action.
 
+## Review evidence artifacts after a run
+
+Open **Results → Analysis** to see the recorded execution outcome and assistance counts. For a registered read-only Alderbank assessment, open the matching evidence run to review the baseline analysis. **Create artifacts** accepts separate counts for playbooks, text-processing tools, Markdown skills and advisory LoRA suggestions. Zero requests no additional proposals of that type. Review the previews, select the eligible artifacts to enable, name the experiment and choose **Save runnable experiment**.
+
+The saved experiment appears under **Experiments → Evidence experiments**. Open it and choose **Run experiment** to collect fresh baseline and selected-artifact results. The execution venue appears beside the experiment. A participant VM registration uses the registered account's native run, verified suite and mounted evidence. A host registration runs CAF against the local case. Select **Compare runs** on the Experiments page to inspect the results alongside other recorded runs. Drafts, running stages and completed results are visible only in their owner's workspace.
+
+A host operator registers the completed read-only execution once. From the orchestrator checkout, supply the dashboard's runs root, the exact signed-in username, the native experiment ID and trusted case and model locations. The host instance contains the host suite and the frozen participant evidence. The guest evidence path is its mounted participant evidence directory. The guest configuration and CAF checkout must be available to the participant account.
+
+```sh
+.venv/bin/python -m cyber_agent_flow_orchestrator register-evidence-run \
+  --runs-root "$RUNS_ROOT" --username "$DASHBOARD_USER" --native-run "$RUN_ID" \
+  --instance "$HOST_INSTANCE" --config "$HOST_CAF_CONFIG" \
+  --guest-instance "$GUEST_EVIDENCE" --guest-config "$GUEST_CAF_CONFIG"
+```
+
+Registration checks the native workflow's completed readiness stage, CORE session, scenario identity and package hash. It imports the recorded participant outcomes for analysis. On the execution host, use the model credentials named by the registered configuration. To review a completed standalone host study, supply `--source "$CAF_STUDY_OUTPUT"` with the host instance and configuration and omit the three native/guest options.
+
 ## Upload from New experiment
 
 Choose a local XML or ScenarioForge reproduction ZIP and click **Send to ScenarioForge**. Upload uses the selected VM and signed-in user’s access, then invokes ScenarioForge’s own importer. ZIP artifacts are restored and the imported XML appears in the scenario selector. Import does not deploy. The limit is 32 MiB uploaded / 128 MiB expanded. Experiment-results ZIPs are not scenario import packages.

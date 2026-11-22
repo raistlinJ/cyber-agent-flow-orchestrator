@@ -71,6 +71,12 @@ def handler(dashboard, *, auth, proxy_key, origin):
                         '/scenario-reference': ('scenario_reference.html', 'text/html'), '/scenario_reference.js': ('scenario_reference.js', 'text/javascript'),
                         '/run': ('run.html', 'text/html'), '/run.js': ('run.js', 'text/javascript'),
                         '/run_visualize.js': ('run_visualize.js', 'text/javascript'), '/run_preparation.js': ('run_preparation.js', 'text/javascript'), '/run_activity.js': ('run_activity.js', 'text/javascript'), '/run_config.js': ('run_config.js', 'text/javascript'), '/run_render.js': ('run_render.js', 'text/javascript'), '/run_windows.js': ('run_windows.js', 'text/javascript')}
+    protected_assets.update({'/artifact-review': ('artifact_review.html', 'text/html'),
+                             '/artifact_review.js': ('artifact_review.js', 'text/javascript'),
+                             '/artifact_review.css': ('artifact_review.css', 'text/css'),
+                             '/evidence_experiments.js': ('evidence_experiments.js', 'text/javascript')})
+    protected_assets.update({'/run-comparison': ('run_comparison.html', 'text/html'),
+                             '/run_comparison.js': ('run_comparison.js', 'text/javascript')})
     class Handler(BaseHTTPRequestHandler):
         def setup(self):
             super().setup()
@@ -245,6 +251,20 @@ def handler(dashboard, *, auth, proxy_key, origin):
                         self.respond(200, dashboard.read(auth.access(token, revalidate=False), **options))
                     else:
                         self.respond(200, dashboard.read())
+                elif path == '/api/run-comparison' and getattr(dashboard, 'scoped', False):
+                    from .run_comparison import compare
+                    access = auth.access(token, revalidate=False)
+                    try:
+                        requested = parse_qs(urlsplit(self.path).query, max_num_fields=16).get('id', [])
+                        result = compare(dashboard.workspace(access), requested)
+                    except KeyError:
+                        self.respond(404, {'error': 'Selected run is unavailable'})
+                        return
+                    except (OSError, TypeError, ValueError):
+                        self.respond(400, {'error': 'Could not compare the selected run records'})
+                        return
+                    access.current()
+                    self.respond(200, result)
                 elif path.startswith('/api/studies/') and getattr(dashboard,'scoped',False):
                     parts=path.split('/')
                     if len(parts)!=5 or parts[4]!='artifact':
@@ -477,6 +497,10 @@ def handler(dashboard, *, auth, proxy_key, origin):
                         raise SampleRequestError('Supply run, analysis request and launch request IDs only')
                     self.respond(202, dashboard.analyze_and_rerun(
                         auth.access(token, revalidate=False), data['run_id'], data['request_id'], data['launch_request_id']))
+                elif path.startswith('/api/artifact-review/') and getattr(dashboard, 'scoped', False):
+                    from .artifact_reviews import dispatch
+                    self.respond(200, dispatch(dashboard, auth.access(token, revalidate=False),
+                                               path.removeprefix('/api/artifact-review/'), data))
                 elif path == '/api/generated-helpers/review' and getattr(dashboard, 'scoped', False) and auth.provider.name in ('pve', 'fusion', 'desktop'):
                     if (set(data) != {'helper_id', 'reviewed'} or not isinstance(data['helper_id'], str)
                             or type(data['reviewed']) is not bool):

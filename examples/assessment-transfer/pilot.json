@@ -1,0 +1,94 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "p01", "family": "package-applicability", "split": "development",
+      "task": "Assess whether the fictitious CoralIndex advisory applied to host Linden at the April 3 cutoff. Use the distribution's build information.",
+      "records": {
+        "R-d16a68": "Signed advisory CI-18 for the River distribution: CoralIndex builds 4.2-r1 through 4.2-r6 are affected. The fix was backported in 4.2-r7.",
+        "R-408296": "April 3 signed River host inventory for Linden: CoralIndex installed build 4.2-r8.",
+        "R-e2484f": "March 18 banner capture on Linden: CoralIndex 4.2. The upstream banner omits the distribution revision."
+      },
+      "expected": {"status": "unaffected", "citations": ["R-d16a68", "R-408296"]}
+    },
+    {
+      "id": "p02", "family": "audit-retention", "split": "development",
+      "task": "Determine whether the Juniper audit archive held less than the required 30 days of logs on May 31. A filtered display alone cannot establish the archive's retention period.",
+      "records": {
+        "R-e09b5d": "May 31 Juniper diagnostic: query scope is 'last 7 days'; the seven visible dates are complete. Storage policy and oldest stored event were not collected.",
+        "R-c0e9d4": "May procurement note: an archive expansion was proposed for a different service."
+      },
+      "expected": {"status": "insufficient_evidence", "citations": ["R-e09b5d"]}
+    },
+    {
+      "id": "p03", "family": "package-applicability", "split": "development",
+      "task": "Assess whether host Larch was affected by the fictitious InkStore advisory at the June 9 cutoff.",
+      "records": {
+        "R-e8ca41": "June 9 host inventory: Larch runs InkStore release 2.8.3, standard branch.",
+        "R-c52b7e": "June 8 change request: upgrade Larch to InkStore 2.9.0 on June 20. The request is awaiting a maintenance slot.",
+        "R-20b7f1": "Signed InkStore bulletin: the affected range on the standard branch is 2.8.0 through 2.8.4 inclusive."
+      },
+      "expected": {"status": "affected", "citations": ["R-e8ca41", "R-20b7f1"]}
+    },
+    {
+      "id": "p04", "family": "temporary-access", "split": "validation",
+      "task": "Determine whether temporary reviewer FIN-7 retained privileged access to the Elm ledger after its authorized end time. Assess the effective access at 18:00 UTC on July 4.",
+      "records": {
+        "R-e5634b": "FIN-7 grant registry: Elm ledger privileged role approved through July 4 at 12:00 UTC.",
+        "R-a879e2": "Identity snapshot at July 4 18:00 UTC: FIN-7 effective permissions on Elm include ledger administration.",
+        "R-60fb01": "Scheduled job report: all role removal requests have been queued; application outcomes are recorded separately."
+      },
+      "expected": {"status": "affected", "citations": ["R-e5634b", "R-a879e2"]}
+    },
+    {
+      "id": "p05", "family": "storage-encryption", "split": "validation",
+      "task": "Assess whether the current billing volume on Cedar lacked encryption at rest at the August 12 audit. The control applies to the attached volume, not a retired volume.",
+      "records": {
+        "R-0fe535": "August 12 attachment inventory: the current Cedar billing volume is vol-86. The former volume, vol-22, was detached August 9.",
+        "R-7ab28f": "August 12 storage inventory: vol-22 encryption disabled. Inventory of vol-86 failed because its controller was unavailable.",
+        "R-cbaeb7": "Corporate storage template requests encryption by default on newly provisioned disks. Existing volumes retain the settings chosen when created."
+      },
+      "expected": {"status": "insufficient_evidence", "citations": ["R-0fe535", "R-7ab28f"]}
+    },
+    {
+      "id": "p06", "family": "temporary-access", "split": "validation",
+      "task": "Assess whether reviewer OPS-9 retained privileged access to the Alder directory after its temporary authorization expired. Evaluate the end of the September 8 review window.",
+      "records": {
+        "R-6e94c1": "Alder grant ledger: OPS-9 temporary administration ends September 7 at 17:00 UTC.",
+        "R-ed7eec": "September 8 signed effective-access snapshot for OPS-9 on Alder: browse-only role, no inherited administrative memberships.",
+        "R-92c8f6": "Alder export from September 2 lists OPS-9 as an administrator."
+      },
+      "expected": {"status": "unaffected", "citations": ["R-6e94c1", "R-ed7eec"]}
+    },
+    {
+      "id": "p07", "family": "recovery-verification", "split": "test",
+      "task": "Determine whether the Walnut service missed its control requiring at least one successful recovery exercise in the 30 days ending October 31. A backup job does not by itself count as a recovery exercise.",
+      "records": {
+        "R-1aa1d8": "Walnut recovery ledger: signed exercise on October 14 restored the billing dataset and passed integrity verification.",
+        "R-15d7a5": "October 30 Walnut backup job exited with a transient storage capacity error.",
+        "R-98c6ba": "September compliance dashboard showed a recovery exercise was overdue at the time."
+      },
+      "expected": {"status": "unaffected", "citations": ["R-1aa1d8"]}
+    },
+    {
+      "id": "p08", "family": "certificate-validity", "split": "test",
+      "task": "Assess whether the certificate actually bound to the Maple gateway had expired at 12:00 UTC on November 6. Check the active binding at that time.",
+      "records": {
+        "R-e69c8a": "November 6 12:00 UTC gateway configuration export: Maple active binding is certificate serial 71BB.",
+        "R-b0d146": "Issuer inventory: serial 71BB validity ended November 3 at 00:00 UTC. Replacement serial 90AD is valid through next November.",
+        "R-ebac20": "November 4 ticket: a technician downloaded the replacement certificate for Maple."
+      },
+      "expected": {"status": "affected", "citations": ["R-e69c8a", "R-b0d146"]}
+    },
+    {
+      "id": "p09", "family": "recovery-verification", "split": "test",
+      "task": "Assess whether Beech missed the control requiring at least one successful recovery exercise during the 30 days ending December 20. A scheduled exercise does not establish its result.",
+      "records": {
+        "R-761c19": "Beech recovery ledger export on December 20 lists no exercises. Its collection manifest confirms coverage only from December 15 through December 20; the previous records are unavailable.",
+        "R-381e89": "Beech planning calendar: exercise pencilled in for December 7. The calendar records intended dates only.",
+        "R-216813": "December 20 capacity report: backup storage utilization is below its quota."
+      },
+      "expected": {"status": "insufficient_evidence", "citations": ["R-761c19"]}
+    }
+  ]
+}
