@@ -122,6 +122,12 @@ def analyze(access, root, run_id, progress=lambda step, message: None):
     progress(1, "Selecting participant-visible transcripts and tool evidence")
     payload, sources = collect_participant_evidence(run)
     runtime = record["runtime"]
+    access.require_vm(runtime["backend"]["participant_vmid"])
+    with authorized_operations(access.qm):
+        return _analyze_guest(runtime, run_id, payload, sources, progress)
+
+
+def _analyze_guest(runtime, run_id, payload, sources, progress, *, timeout=3600, draft_path=None):
     model = deepcopy(runtime["model"])
     required = ("provider", "name", "url", "ssl_verify")
     if any(key not in model for key in required):
@@ -134,7 +140,6 @@ def analyze(access, root, run_id, progress=lambda step, message: None):
 
     backend = runtime["backend"]
     vmid = backend["participant_vmid"]
-    access.require_vm(vmid)
     token = uuid.uuid4().hex
     remote_root = backend["workspace"].rstrip("/") + "/post-analysis-" + token
     input_path = remote_root + "/attempt/input.json"
@@ -142,44 +147,86 @@ def analyze(access, root, run_id, progress=lambda step, message: None):
     unit = "caf-eval-hook-" + token
     agent = ev.GuestAgent(backend)
     progress(2, f"Preparing CAF analysis workspace on participant VM {vmid}")
-    with authorized_operations(access.qm):
-        agent.call(vmid, "mkdir", path=remote_root, user=backend["user"], timeout=60)
+    agent.call(vmid, "mkdir", path=remote_root, user=backend["user"], timeout=60)
+    try:
+        agent.put(vmid, input_path, content)
+        progress(3, "CAF is analyzing the completed transcript and tool use")
+        command = [runtime["engine"]["python"], "-B", "-c",
+                   Path(__file__).with_name("guest_post_analysis.py").read_text(),
+                   input_path, output_path]
+        if draft_path is not None:
+            command.append("--brief-only")
         try:
-            agent.put(vmid, input_path, content)
-            progress(3, "CAF is analyzing the completed transcript and tool use")
-            timeout = min(3600, max(600, int(runtime.get("judge", {}).get("timeout_seconds", 1200))))
-            command = [runtime["engine"]["python"],
-                       str(Path(runtime["engine"]["path"]) / "post_run_analysis.py"),
-                       "--input", input_path, "--output", output_path]
+            result = agent.call(vmid, "hook", timeout=timeout + 45, unit=unit,
+                seconds=timeout, argv=command, user=backend["user"], cwd=runtime["engine"]["path"],
+                environment_file=backend.get("environment_file"))
             try:
-                result = agent.call(vmid, "hook", timeout=timeout + 45, unit=unit,
-                    seconds=timeout, argv=command, user=backend["user"], cwd=runtime["engine"]["path"],
-                    environment_file=backend.get("environment_file"))
-                try:
-                    log = agent.get(vmid, result["log_path"]).decode(errors="replace")
-                finally:
-                    agent.call(vmid, "unlink", path=result["log_path"])
-                if result["exitcode"]:
-                    raise SampleRequestError("CAF post-run analysis failed: " + (log[-2000:] or "no command output"))
-                progress(4, "Collecting and validating the generated helper")
-                analysis = json.loads(agent.get(vmid, output_path))
+                log = agent.get(vmid, result["log_path"]).decode(errors="replace")
             finally:
-                try:
-                    agent.call(vmid, "stop", unit=unit, timeout=30)
-                except Exception:
-                    pass
+                agent.call(vmid, "unlink", path=result["log_path"])
+            if result["exitcode"]:
+                raise SampleRequestError("CAF post-run analysis failed: " + (log[-2000:] or "no command output"))
+            progress(4, "Collecting the analysis and recommendation briefs" if draft_path is not None
+                     else "Collecting and validating the generated helper")
+            analysis = json.loads(agent.get(vmid, output_path))
         finally:
-            for path in (input_path, output_path):
-                try:
-                    agent.call(vmid, "unlink", path=path)
-                except Exception:
-                    pass
+            try:
+                agent.call(vmid, "stop", unit=unit, timeout=30)
+            except Exception:
+                pass
+    except Exception:
+        if draft_path is not None:
+            try:
+                draft = agent.get(vmid, output_path + ".draft")
+            except (OSError, ValueError, RuntimeError):
+                draft = None
+            if draft:
+                private_file(draft_path, draft, replace=True)
+        raise
+    finally:
+        for path in (input_path, output_path, output_path + ".draft"):
+            try:
+                agent.call(vmid, "unlink", path=path)
+            except Exception:
+                pass
     if not isinstance(analysis, dict) or analysis.get("version") != 1:
         raise SampleRequestError("CAF returned an invalid post-run analysis result")
     helper = analysis.get("helper")
-    if not isinstance(helper, str) or not 40 <= len(helper) <= 16_000:
+    if draft_path is None and (not isinstance(helper, str) or not 40 <= len(helper) <= 16_000):
         raise SampleRequestError("CAF did not generate a usable helper")
     analysis["evidence"] = sources
     analysis["source_run_id"] = run_id
     analysis["created_at"] = datetime.now(timezone.utc).isoformat()
     return analysis
+
+
+def analyze_local(run, timeout=3600):
+    """Analyze a trusted local Fusion run and publish its briefs together."""
+    import tempfile
+    import yaml
+
+    if type(timeout) is not int or timeout <= 0:
+        raise ValueError("Analysis timeout must be a positive number of seconds")
+    run = Path(run).resolve(strict=True)
+    record = ev.read_json(run / "workflow.json")
+    if record["status"] not in {"completed", "completed_with_errors"}:
+        raise ValueError("Choose a finished local workflow")
+    runtime = yaml.safe_load((run / "runtime.yaml").read_text())
+    if runtime["backend"]["type"] != "fusion":
+        raise ValueError("Local analysis requires a Fusion workflow")
+    destination = run / "post-run"
+    with ev.lease(run / ".post-analysis.lock"):
+        if destination.exists():
+            raise FileExistsError(f"Analysis already saved at {destination}")
+        payload, sources = collect_participant_evidence(run)
+        result = _analyze_guest(runtime, run.name, payload, sources, lambda _, msg: print(msg, flush=True), timeout=timeout, draft_path=run / "post-run-draft.md")
+        with tempfile.TemporaryDirectory(dir=run) as temporary:
+            staging = Path(temporary) / "post-run"
+            private_file(staging / "analysis.json", json.dumps(result, indent=2).encode())
+            private_file(staging / "analysis.md", result["analysis"].encode())
+            for name, brief in result.get("scaffolding", {}).items():
+                if not re.fullmatch(r"[a-zA-Z0-9_-]+", name) or not isinstance(brief, str):
+                    raise ValueError("Invalid CAF recommendation brief")
+                private_file(staging / "scaffolding" / name / "CLAUDE_PROMPT.md", brief.encode())
+            staging.rename(destination)
+    return destination

@@ -94,7 +94,7 @@ def test_guest_reads_effective_tool_catalog_and_includes_caf_builtins(guest_root
     assert len(result['catalog']['tools']) == 6
 
 
-def test_guest_loads_generated_mcp_tools_and_all_caf_guidance_kinds(guest_root):
+def test_guest_loads_generated_mcp_tools_and_all_caf_guidance_kinds(guest_root, monkeypatch):
     ev.write_json(guest_root / 'configs/cli.json', dict(settings(), tools_config='tools.json'))
     ev.write_json(guest_root / 'tools.json', {'tools': [
         {'name': 'shell', 'command': 'bash', 'description': 'Run an interactive shell'},
@@ -128,9 +128,17 @@ def test_guest_loads_generated_mcp_tools_and_all_caf_guidance_kinds(guest_root):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content)
 
+    request = dict(action='tools', role='participant', root=str(guest_root))
+    pending = guest.dispatch(request)
+    assert pending['generated_artifacts'][0]['path'] == str(generated)
+    assert 'site_probe' not in {item['name'] for item in pending['tools']}
+    monkeypatch.setattr(guest, '_review_inventory', lambda root, user: {
+        'site_probe': {'test': 'passed', 'review': 'approved', 'fingerprint': 'a' * 64}})
     result = guest.dispatch(dict(action='tools', role='participant', root=str(guest_root)))
     generated_tool = next(item for item in result['catalog']['tools'] if item['name'] == 'site_probe')
     summary = next(item for item in result['tools'] if item['name'] == 'site_probe')
+    assert result['catalog']['_caf_reviews'] == {'site_probe': 'a' * 64}
+    assert '_caf_review_sha256' not in generated_tool
     assert generated_tool['base_args'] == [str((generated / 'probe.py').resolve())]
     assert summary['origin'] == 'generated' and summary['category'] == 'Generated MCP tools'
     shell = next(item for item in result['tools'] if item['name'] == 'shell')
@@ -140,6 +148,14 @@ def test_guest_loads_generated_mcp_tools_and_all_caf_guidance_kinds(guest_root):
         'template', 'structured_data',
     }
     assert all(item['sha256'] and item['content'] for item in result['assets'])
+
+    # A stale serialized entry must stay hidden when the current manifest is corrupt.
+    ev.write_json(guest_root / 'tools.json', {'tools': [
+        {'name': 'site_probe', 'command': 'python3', 'base_args': [str(generated / 'probe.py')]},
+        {'name': 'shell', 'command': 'bash'},
+    ]})
+    (generated / 'manifest.json').write_text('{')
+    assert 'site_probe' not in {item['name'] for item in guest.dispatch(request)['tools']}
 
 
 def test_host_freezes_participant_tool_catalog_for_condition_selection(pve, lab, tmp_path, monkeypatch, guest_root):

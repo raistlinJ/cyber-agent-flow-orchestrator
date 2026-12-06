@@ -119,6 +119,8 @@ def scenario_info(root, journal, spec):
     result = {'used': True, 'metadata': snapshot.get('scenario', {}),
               'readiness': snapshot.get('readiness'), 'package_hash': snapshot.get('package_hash'),
               'message': 'Saved ScenarioForge inputs for this run.'}
+    if journal.get('ssh_handouts'):
+        result['ssh_handouts'] = journal['ssh_handouts']
     try:
         with open_saved(root, 'suite/evaluator/scenario.xml') as stream:
             xml = stream.read()

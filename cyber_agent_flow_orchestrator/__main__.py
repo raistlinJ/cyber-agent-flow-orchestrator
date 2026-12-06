@@ -34,8 +34,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog='cyber-agent-flow-orchestrator', description='Manage ScenarioForge and CAF evaluation workflows. With no arguments, start serve using editable defaults.')
     commands = parser.add_subparsers(dest='command', required=True)
     add_assessment_command(commands)
-    from . import artifact_reviews, case_artifact_study
-    artifact_reviews.add_command(commands)
+    from . import case_artifact_study
+    case_artifact_study.add_review_command(commands)
     case_artifact_study.add_command(commands)
     plan = commands.add_parser('plan', help='Validate host inputs and show guest actions without executing them')
     plan.add_argument('config')
@@ -57,6 +57,9 @@ def main(argv=None):
         if name == 'user-resume':
             launch.add_argument('--retry-steps', action='store_true')
             launch.add_argument('--retry-failed', action='store_true')
+    analysis = commands.add_parser('analyze-local', help='Analyze a finished local Fusion run and save CAF recommendation briefs')
+    analysis.add_argument('output', type=Path, help='Trusted local workflow output directory')
+    analysis.add_argument('--timeout-seconds', type=int, default=3600, help='Post-run model job budget in seconds')
     cleanup = commands.add_parser('recover', help='Stop and collect journaled jobs without launching new work')
     cleanup.add_argument('--output', required=True)
     listing = commands.add_parser('list', help='List workflow runs under a host directory')
@@ -111,6 +114,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.command == 'register-evidence-run':
+            from . import artifact_reviews
             print(json.dumps(artifact_reviews.register(args), indent=2))
             return 0
         if args.command == 'case-artifact-study':
@@ -122,6 +126,10 @@ def main(argv=None):
         from .compatibility import check_evaluator
         check_evaluator()
         from . import service
+        if args.command == 'analyze-local':
+            from .post_execution import analyze_local
+            print(analyze_local(args.output, args.timeout_seconds))
+            return 0
         if args.command == 'serve':
             from .bootstrap import prepare
             from .web import serve

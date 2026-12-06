@@ -1,8 +1,10 @@
 # Flag recovery and playbook transfer
 
-## Sealed case-file study
+For exercises generated from installed flag generators, flag-node generators, and vulnerability entries, use the [native scenario workflow](scenario-experiments.md#installed-catalog-exercises).
 
-Use `case-artifact-study` for a generated Alderbank case-file handoff. Its participant reader opens the case notes with the exact first flag from the ticket. CAF scores submitted flags, analyzes evidence from baseline sessions, generates configured artifacts and reruns the same instance to measure their effect.
+## Sealed case-file test fixture
+
+The `case-artifact-study` example uses Alderbank, a synthetic case-file handoff fixture. Its participant reader opens the case notes with the exact first flag from the ticket. CAF scores submitted flags, analyzes evidence from baseline sessions, generates configured artifacts and reruns the same instance to measure their effect.
 
 From the orchestrator checkout, preview the study and then run it in a new directory. The preview validates the study without making model calls.
 

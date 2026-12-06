@@ -1273,6 +1273,12 @@ async function loadParticipantTools(){
    for(const row of customConditions){if(row.source==='participant-vm')row.tools=row.tools.filter(name=>data.tools.some(item=>item.name===name));row.guidance_assets=(row.guidance_assets||[]).filter(id=>snapshot.participant_guidance_assets.some(item=>item.id===id));}
    ensureParticipantCondition();renderConditions();
    $('participant-tools-status').textContent=`Loaded ${data.tools.length} tools and ${snapshot.participant_guidance_assets.length} CAF guidance assets from participant VM ${data.vmid}. Select what this experiment will use.`;
+   if(data.generated_artifacts?.length){
+    const details=el('details'),list=el('ul');
+    details.append(el('summary','Generated MCP tool files and review status'));
+    for(const item of data.generated_artifacts)list.append(el('li',`${item.path} · Docker ${item.test} · review ${item.review}`));
+    details.append(list);$('participant-tools-status').append(details);
+   }
   }catch(error){$('participant-tools-status').textContent='Tool catalog load failed: '+error.message;}
   finally{operation=null;syncBusy();schedulePoll();}
  };

@@ -224,10 +224,12 @@ def _scenario_task_details(scenario, state, bundle_tasks=None, bundle_files=None
         graph = resolved_graph
         if scaffold_context:
             selected, repo = scaffold_context
-            generated = repo / 'outputs/caf-reference-previews' / selected['id']
+            generated = repo / 'outputs/caf-reference-previews' / _reference_cache_id(repo, selected['id'])
             saved = _saved_reference(selected, generated, 'attack-graph')
             if saved:
-                graph = saved['graph']
+                graph = dict(saved['graph'])
+                if 'starting_facts' in resolved_graph:
+                    graph['starting_facts'] = resolved_graph['starting_facts']
                 # Persistent reference artifacts may predate a renderer fix or
                 # have been exported before Flow promoted generator-resolved
                 # target addresses into graph nodes. Keep the saved graph, but
@@ -274,7 +276,19 @@ def _scenario_task_details(scenario, state, bundle_tasks=None, bundle_files=None
         else:
             suggested = draft_tasks(state, graph, checks=checks)
 
+    # ScenarioForge owns the migration rules for older Flow saves, parallel
+    # entries, earned dependencies and task-scoped discovery facts.
+    try:
+        from scenarioforge.evaluation.starting_facts import collect_starting_facts
+    except ModuleNotFoundError as exc:
+        if exc.name not in {'scenarioforge', 'scenarioforge.evaluation', 'scenarioforge.evaluation.starting_facts'}:
+            raise
+        public_facts = None
+    else:
+        public_facts = collect_starting_facts(flow=state, assignments=assignments, definitions=hint_tasks)
+
     context = {
+        'starting_facts': public_facts,
         'scenario': _text(scenario.get('name')),
         'chain': nodes,
         'flag_nodes': flag_nodes,
@@ -584,6 +598,16 @@ def _saved_reference(selected, generated, kind):
     return None
 
 
+def _reference_cache_id(repo, scenario_id):
+    renderer = hashlib.sha256()
+    for rel in ('scenarioforge/evaluation/starting_facts.py', 'scenarioforge/utils/guide_export.py',
+                'webapp/templates/reports.html', 'webapp/routes/flag_sequencing_attackflow_preview.py'):
+        path = repo / rel
+        if path.is_file():
+            renderer.update(path.read_bytes())
+    return scenario_id + '-' + renderer.hexdigest()[:16]
+
+
 def reference_details(data):
     """Reuse saved documents, otherwise export once into a persistent cache."""
     import subprocess
@@ -597,8 +621,9 @@ def reference_details(data):
         raise ValueError('Unknown scenario reference')
     repo = Path(data['repo'])
     parent = repo / 'outputs' / 'caf-reference-previews'
-    cache = parent / (selected['id'] + '-v2-' + kind + '.json.gz')
-    generated = parent / selected['id']
+    cache_id = _reference_cache_id(repo, selected['id'])
+    cache = parent / (cache_id + '-' + kind + '.json.gz')
+    generated = parent / cache_id
     lock_path = parent / (selected['id'] + '.lock')
     if parent.is_symlink() or (repo / 'outputs').is_symlink() or cache.is_symlink() or generated.is_symlink() or lock_path.is_symlink():
         raise ValueError('Invalid scenario reference cache path')
@@ -620,7 +645,7 @@ def reference_details(data):
                         command += ['--format', 'json', '--format', 'dot']
                     else:
                         other = 'facilitator' if kind == 'participant-guide' else 'participant'
-                        other_cache = parent / (selected['id'] + '-v2-' + other + '-guide.json.gz')
+                        other_cache = parent / (cache_id + '-' + other + '-guide.json.gz')
                         other_exists = other_cache.exists() or _saved_reference(selected, generated, other + '-guide') is not None
                         audience = kind.split('-')[0] if other_exists else 'both'
                         command += ['--guide-audience', audience, '--guide-format', 'html']

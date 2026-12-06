@@ -280,6 +280,9 @@ def run(config, output, *, resume=False, retry_steps=False, retry_failed=False, 
                     _, snapshot = ev.load_suite(package)
                     if marker and snapshot['package_hash'] != marker['package_hash']:
                         raise ValueError('Downloaded suite differs from deployment export')
+                    if marker:
+                        journal['ssh_handouts'] = {key: marker[key] for key in ('ssh_starter', 'ssh_reward')
+                                                   if type(marker.get(key)) is bool}
                     journal['stages']['fetch'] = {'status': 'completed', 'files': wf.inventory(p for p in package.rglob('*') if p.is_file())}
                     wf.save()
             with step(wf, "readiness"):
@@ -348,6 +351,10 @@ def run(config, output, *, resume=False, retry_steps=False, retry_failed=False, 
             if cfg.get('reset_each_trial'):
                 from .trial_reset import callback
                 trial_options['prepare_trial'] = callback(wf, cfg, runtime, package)
+            from .trial_review import with_review
+            prepare = with_review(wf, output / 'runtime.yaml', trial_options.get('prepare_trial'))
+            if prepare:
+                trial_options['prepare_trial'] = prepare
             with step(wf, "evaluate"):
                 checkpoint(wf, 'Launching participant trials and collecting outputs for host scoring')
                 rows = evaluator(study, dataset, resume=(dataset / 'manifest.json').exists(),

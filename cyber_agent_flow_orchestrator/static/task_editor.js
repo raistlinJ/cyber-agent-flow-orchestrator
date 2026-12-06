@@ -118,8 +118,13 @@ function renderTaskRows(tasks){
 function renderTaskContext(){
  const target=$('task-scenario-context'),body=$('task-scenario-context-body');body.replaceChildren();
  const context=scenarioTaskContext,chain=Array.isArray(context?.chain)?context.chain:[],files=Array.isArray(context?.bundle_files)?context.bundle_files:[];
- target.hidden=!chain.length&&!files.length;
+ const facts=Array.isArray(context?.starting_facts)?context.starting_facts:[];
+ target.hidden=!chain.length&&!files.length&&!facts.length;
  if(target.hidden)return;
+ if(facts.length){
+  body.append(el('h5','Starting facts'));
+  const list=el('ul');for(const fact of facts)list.append(el('li',`${fact.artifact}${fact.task_id?' ('+fact.task_id+')':''} — ${fact.value}`));body.append(list);
+ }
  if(chain.length){
   const table=el('table',null,'scenario-chain-table'),head=el('thead'),labels=el('tr'),rows=el('tbody'),hasTargets=chain.some(node=>node.ipv4),hasGenerators=chain.some(node=>node.generator);
   for(const label of ['Challenge',...(hasTargets?['Target']:[]),...(hasGenerators?['Generator']:[])])labels.append(el('th',label));head.append(labels);

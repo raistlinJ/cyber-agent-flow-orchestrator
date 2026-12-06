@@ -327,42 +327,89 @@ def guidance_assets(root, tool_names=None):
     return assets
 
 
-def _generated_tools(root, names):
-    """Read generated MCP manifests using the same layout as CAF's Plugins page."""
-    directory = root / 'plugins' / 'mcp_tools'
-    if not directory.is_dir() or directory.is_symlink():
-        return []
-    result = []
-    for package in sorted(directory.iterdir()):
-        manifest_path = package / 'manifest.json'
-        if not package.is_dir() or package.is_symlink():
+# Executed as the participant account using its installed CAF checkout.
+# Both discovery and launch use the same native Docker-test and review records.
+REVIEW_SCRIPT = """
+import json, sys
+from pathlib import Path
+from gen_tool_tests import latest_report
+from tool_review import review_status, validate_selected_tools
+
+plugins = Path.cwd() / 'plugins'
+if sys.argv[1] == 'verify':
+    for frozen in json.loads(sys.argv[2]):
+        pin = frozen.pop('_caf_review_sha256', None)
+        name = frozen['name']
+        if not pin or review_status(plugins, name).get('artifact_sha256') != pin:
+            raise ValueError(f'{name}: refresh the participant catalog after reviewing the current files in CAF')
+        validate_selected_tools(plugins, {'tools': [frozen]})
+else:
+    rows = {}
+    for folder in (plugins / 'mcp_tools').iterdir():
+        if not folder.is_dir() or folder.is_symlink() or not (folder / 'manifest.json').is_file():
             continue
         try:
-            manifest = json.loads(_safe_text(manifest_path, package))
-        except (OSError, ValueError, json.JSONDecodeError):
+            review = review_status(plugins, folder.name)
+            report = latest_report(plugins, folder.name)
+            rows[folder.name] = {'review': review['status'], 'fingerprint': review.get('artifact_sha256'),
+                                 'test': 'outdated' if report.get('outdated') else report['status']}
+        except (OSError, ValueError, TypeError, KeyError):
+            rows[folder.name] = {'review': 'unavailable', 'test': 'unavailable'}
+    print(json.dumps(rows))
+"""
+
+
+def _review_inventory(root, user):
+    if not (root / 'tool_review.py').is_file():
+        return {}
+    options = {}
+    if os.geteuid() == 0:
+        import pwd
+        account = pwd.getpwnam(user)
+        if account.pw_uid == 0:
+            raise ValueError('Reading CAF review records requires a participant account')
+        options.update(user=account.pw_uid, group=account.pw_gid, extra_groups=[])
+    run = subprocess.run([str(root / 'venv/bin/python'), '-B', '-c', REVIEW_SCRIPT, 'list'],
+                         cwd=root, capture_output=True, text=True, timeout=45, **options)
+    if run.returncode:
+        raise ValueError('Unable to read generated tool reviews from the participant CAF installation')
+    return json.loads(run.stdout)
+
+
+def _generated_tools(root, user):
+    directory = root / 'plugins' / 'mcp_tools'
+    if not directory.is_dir() or directory.is_symlink():
+        return {}, []
+    reviews = _review_inventory(root, user)
+    approved, inventory = {}, []
+    for package in sorted(directory.iterdir()):
+        if not package.is_symlink() and not package.is_dir():
             continue
-        name = manifest.get('name') if isinstance(manifest, dict) else None
-        if (not isinstance(name, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,127}', name)
-                or name in names):
+        status = reviews.get(package.name, {})
+        inventory.append(dict(name=package.name, path=str(package), test=status.get('test', 'unavailable'),
+                              review=status.get('review', 'unavailable')))
+        if package.is_symlink():
             continue
-        command = manifest.get('command')
-        base_args = manifest.get('base_args', manifest.get('args', []))
-        if not isinstance(command, str) or not command or not isinstance(base_args, list) or not all(isinstance(arg, str) for arg in base_args):
+        try:
+            manifest = json.loads(_safe_text(package / 'manifest.json', package))
+        except (OSError, ValueError):
+            continue
+        if (not isinstance(manifest, dict) or manifest.get('name') != package.name
+                or manifest.get('capability', 'local_files') != 'local_files'
+                or status.get('review') != 'approved' or status.get('test') != 'passed'
+                or not re.fullmatch('[a-f0-9]{64}', status.get('fingerprint') or '')):
             continue
         def resolve(value):
             candidate = package / value
-            try:
-                if not candidate.is_symlink() and candidate.is_file() and candidate.resolve().is_relative_to(package.resolve()):
-                    return str(candidate.resolve())
-            except OSError:
-                pass
+            if value != 'python3' and candidate.is_file() and candidate.resolve().is_relative_to(package):
+                return str(candidate.resolve())
             return value
-        manifest = dict(manifest, command=resolve(command), base_args=[resolve(arg) for arg in base_args])
+        args = manifest.pop('args', []) if 'base_args' not in manifest else manifest['base_args']
         manifest.pop('args', None)
-        manifest['_caf_origin'] = 'generated'
-        names.add(name)
-        result.append(manifest)
-    return result
+        manifest.update(command=resolve(manifest['command']), base_args=[resolve(arg) for arg in args],
+                        _caf_origin='generated', _caf_review_sha256=status['fingerprint'])
+        approved[package.name] = manifest
+    return approved, inventory
 
 
 def _tool_category(name, risk, origin):
@@ -382,7 +429,7 @@ def _tool_category(name, risk, origin):
     return 'Other catalog tools'
 
 
-def tool_catalog(root, config):
+def tool_catalog(root, config, user='participant'):
     """Read the participant's effective native MCP catalog without executing it."""
     configured = config.get('tools_config')
     if configured is not None and (not isinstance(configured, str) or not configured.strip() or len(configured) > 4096):
@@ -416,8 +463,16 @@ def tool_catalog(root, config):
         'interactive_session_write': 'Send input to a preserved interactive session and read its output.',
         'interactive_session_close': 'Terminate a preserved interactive session and collect final output.',
     }
+    approved, inventory = _generated_tools(root, user)
+    generated_names = {item['name'] for item in inventory}
+    tools[:] = [item for item in tools if not isinstance(item, dict) or item.get('name') not in generated_names]
+    # CAF compares each executable entry to the reviewed manifest verbatim.
+    # Keep orchestrator review pins outside those entries.
+    catalog.pop('_caf_reviews', None)
+    if approved:
+        catalog['_caf_reviews'] = {name: tool.pop('_caf_review_sha256') for name, tool in approved.items()}
+    tools.extend(approved.values())
     serialized_names = {item.get('name') for item in tools if isinstance(item, dict)}
-    tools.extend(_generated_tools(root, serialized_names))
     for name, description in builtin_descriptions.items():
         if name not in serialized_names:
             tools.append(dict(name=name, description=description, _caf_origin='builtin'))
@@ -444,7 +499,7 @@ def tool_catalog(root, config):
         summaries.append(dict(name=name, description=description[:1000], risk=risk,
                               origin=origin, category=category.strip(),
                               has_guide=name in guide_names))
-    return dict(catalog=catalog, tools=summaries, assets=assets, source_path=str(path),
+    return dict(catalog=catalog, tools=summaries, assets=assets, generated_artifacts=inventory, source_path=str(path),
                 catalog_sha256=hashlib.sha256(content).hexdigest())
 
 
@@ -473,7 +528,7 @@ def dispatch(data):
         config = json.loads(text or '{}') if role == 'participant' else env_values(text)
         if not isinstance(config, dict): raise ValueError('Application configuration must be an object')
         if op == 'tools':
-            return tool_catalog(root, config)
+            return tool_catalog(root, config, data.get('user', 'participant'))
         if op == 'scope':
             return network_scope(data['url'], config)
         key_name = 'api_key' if role == 'participant' else 'CORETG_AI_API_KEY'

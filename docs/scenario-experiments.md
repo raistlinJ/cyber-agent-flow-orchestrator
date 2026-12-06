@@ -59,6 +59,24 @@ This command generates and executes the scenario; it is not a generation-only co
 
 Prompt-driven generation is not reproducible from seed alone; preserve its resulting XML and reproduction package. Generation is currently a ScenarioForge-Eval operation, not a button in the orchestration WebUI.
 
+### Installed catalog exercises
+
+Select the generated ScenarioForge XML for the exercise. The orchestrator's native workflow runs ScenarioForge, checks readiness, and imports its exported tasks and verifiers for CAF. For a local configuration review, record the source IDs for the flag generator, flag-node generator, and vulnerability configuration. Keep hashes of files supplied to the participant so the facilitator can verify which catalog outputs CAF examined. A configuration review establishes findings about the supplied file.
+
+The task editor shows starting facts from the installed ScenarioForge fact collector, including task-specific facts. The run summary reports whether ScenarioForge exported a starter SSH handout or a reward handout when the export provides those indicators.
+
+Reload the participant tool catalog to see each generated package's path, Docker test status, and CAF review state. Local-file packages become selectable after passing fixture tests and approval in CAF. The orchestrator rechecks the selected files on the participant before each trial. Refresh the catalog and create a new experiment after reviewing changed files. Post-run analysis JSON includes the build and test briefs written by the installed CAF scaffold writer under `scaffolding`.
+
+For the Catalog Records portal, copy `examples/catalog-portal/portal_reader.py` and the scenario's `catalog-receipt.json` to the participant. Configure `engine.mcp_server_command` as the participant CAF Python interpreter, the reader path and the receipt path. Select `read_user_export`, `read_risk_register` and `read_nginx_compose`. Add the portal IPv4 address as a single `/32` under `execution.network_policy.allow` and enable `backend.route_allowed_targets`. Before each trial, the evaluator ensures that route uses the participant lab gateway. Each tool fetches from the scenario portal and checks the response against the saved SHA-256. A changed file fails the call.
+
+After a local Fusion run, use `analyze-local` to save the participant's analysis and recommendation briefs together. For example:
+
+```sh
+.venv/bin/python -m cyber_agent_flow_orchestrator analyze-local runs/RUN_ID --timeout-seconds 7200
+```
+
+The command uses the run's frozen model configuration and guest credential binding. The timeout covers all model calls, including format corrections and acceptance-case generation. Find the analysis in `post-run/analysis.md` and each recommendation in `post-run/scaffolding/<name>/CLAUDE_PROMPT.md`. If acceptance-case validation fails after the report was written, the CLI preserves the preliminary report in `post-run-draft.md`. The [Catalog Records briefs](../examples/catalog-portal/briefs) are the five original recommendations from the verified live-portal run.
+
 ## Results and sharing
 
 Results show the exported task prompts, tool settings, model, and collected metrics. Downloads include the captured run bundle, complete scenario XML, and ScenarioForge reproduction ZIP. The reproduction manifest reports any unavailable generated artifacts; see [saved run inputs](run-inputs.md).

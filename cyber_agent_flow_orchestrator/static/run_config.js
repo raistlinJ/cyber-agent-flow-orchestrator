@@ -65,6 +65,8 @@ function renderRunConfiguration(config){
  target.append(el('h3','ScenarioForge'),el('p',scenario.message));
  if(scenario.used){
   target.append(configurationDetails('Scenario information and readiness',scenario.metadata?{...scenario.metadata,readiness:scenario.readiness,package_hash:scenario.package_hash}:{},'scenario'));
+  if(scenario.ssh_handouts?.ssh_starter)target.append(el('p','Starter SSH identity available to the facilitator in ScenarioForge Reports.'));
+  if(scenario.ssh_handouts?.ssh_reward)target.append(el('p','Earned SSH identity available in ScenarioForge Reports after the facilitator submits the matching flag.'));
   if(scenario.reproduction){
    const bundled=(scenario.reproduction.artifact_sources||[]).filter(s=>s.bundled).length;
    const missing=(scenario.reproduction.artifact_sources||[]).filter(s=>!s.bundled);

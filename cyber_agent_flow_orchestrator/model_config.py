@@ -81,6 +81,8 @@ class ModelConfigs:
         try:
             with ev.lease(workspace.path / '.model-config.lock'):
                 args = dict(role=role, action=action, root=definition['root'])
+                if action == 'tools':
+                    args['user'] = self.runtime['backend']['user']
                 if action not in ('read', 'tools'):
                     draft = ev.read_json(draft_path) if draft_path.is_file() else {}
                     if (not isinstance(data.get('token'), str) or not re.fullmatch('[0-9a-f]{32}', data['token']) or
@@ -151,11 +153,11 @@ class ModelConfigs:
                                     catalog=str(catalog_path), catalog_sha256=digest,
                                     source_path=result.get('source_path'), tools=summaries,
                                     assets=str(assets_path), assets_sha256=asset_digest,
-                                    guidance_assets=asset_summaries)
+                                    guidance_assets=asset_summaries, generated_artifacts=result.get('generated_artifacts', []))
                     private_file(metadata_path, json.dumps(metadata, indent=2).encode(), replace=metadata_path.exists())
                     return dict(action=action, role=role, vmid=vmid, source='participant-vm',
                                 catalog_sha256=digest, source_path=result.get('source_path'), tools=summaries,
-                                guidance_assets=asset_summaries)
+                                guidance_assets=asset_summaries, generated_artifacts=result.get('generated_artifacts', []))
                 token = uuid.uuid4().hex
                 if action == 'read' and draft_path.is_file():
                     previous = ev.read_json(draft_path)

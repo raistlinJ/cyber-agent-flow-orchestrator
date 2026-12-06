@@ -99,3 +99,49 @@ def test_create_assisted_freezes_lineage_and_paired_conditions(pve, lab, tmp_pat
         assert service.status(derived)["post_execution"]["source_run_id"] == source_run_id
     finally:
         manager.close()
+
+
+def test_guest_preserves_native_scaffold_briefs_without_installing_tools(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    import sys
+    from cyber_agent_flow_orchestrator.guest_post_analysis import analyze
+
+    brief = '# Build local counter\n\n**Test Recommendation**: {"expected":2}'
+    caf = SimpleNamespace(RUNS_DIR=str(tmp_path / 'sessions'))
+    def writer(run_id, response):
+        assert response == 'analysis text'
+        target = Path(caf.RUNS_DIR) / run_id / 'scaffolding' / 'local_counter'
+        target.mkdir(parents=True)
+        (target / 'CLAUDE_PROMPT.md').write_text(brief)
+    caf._create_scaffolding_from_analysis = writer
+    monkeypatch.setitem(sys.modules, 'app', caf)
+    monkeypatch.setitem(sys.modules, 'post_run_analysis', SimpleNamespace(
+        run=lambda *_: dict(run_id='trial', analysis='analysis text', version=1, helper='guidance')))
+    output = tmp_path / 'output.json'
+    analyze(tmp_path / 'input.json', output)
+    assert json.loads(output.read_text())['scaffolding'] == {'local_counter': brief}
+    assert caf.RUNS_DIR == str(tmp_path / 'sessions')
+    assert not Path(caf.RUNS_DIR).exists()
+
+
+def test_local_analysis_publishes_model_briefs_together(tmp_path, monkeypatch):
+    import pytest
+
+    (tmp_path / 'workflow.json').write_text('{"status":"completed"}')
+    (tmp_path / 'runtime.yaml').write_text('backend: {type: fusion}')
+    monkeypatch.setattr(post_execution, 'collect_participant_evidence', lambda run: ({}, []))
+    result = {'analysis': 'review of the three records', 'helper': 'read the records',
+              'scaffolding': {'../escape': 'invalid'}}
+    def analyze(runtime, run_id, payload, sources, progress, *, timeout, draft_path):
+        assert timeout == 7200 and draft_path == tmp_path / 'post-run-draft.md'
+        return result
+    monkeypatch.setattr(post_execution, '_analyze_guest', analyze)
+    with pytest.raises(ValueError, match='Invalid CAF recommendation'):
+        post_execution.analyze_local(tmp_path, 7200)
+    assert not (tmp_path / 'post-run').exists()
+    result['scaffolding'] = {'records': 'original model-authored brief'}
+    saved = post_execution.analyze_local(tmp_path, 7200)
+    assert (saved / 'scaffolding/records/CLAUDE_PROMPT.md').read_text() == result['scaffolding']['records']
+    assert json.loads((saved / 'analysis.json').read_text()) == result
+    with pytest.raises(FileExistsError):
+        post_execution.analyze_local(tmp_path, 7200)

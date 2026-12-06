@@ -12,6 +12,7 @@ import subprocess
 import threading
 
 from .auth import private_file
+from .case_artifact_study import add_review_command as add_command
 from .workspaces import Workspace, private_directory
 
 KINDS = {"playbook", "tool", "skill", "lora_suggestion"}
@@ -91,21 +92,6 @@ def _caf(profile, *args):
     if not isinstance(result, dict):
         raise ValueError("CAF returned an invalid review result")
     return result
-
-
-def add_command(commands):
-    cmd = commands.add_parser("register-evidence-run", help="Register a completed evidence study for one WebUI account")
-    cmd.add_argument("--runs-root", type=Path, required=True)
-    cmd.add_argument("--username", required=True)
-    cmd.add_argument("--source", type=Path, help="Completed CAF evidence study; omit to import the registered native run")
-    cmd.add_argument("--instance", type=Path, required=True)
-    cmd.add_argument("--config", type=Path, required=True)
-    cmd.add_argument("--engine", type=Path, default=Path("../cyber-agent-flow"))
-    cmd.add_argument("--engine-python", type=Path)
-    cmd.add_argument("--name")
-    cmd.add_argument("--native-run", help="Completed owner-scoped execution with the same verified CORE suite")
-    cmd.add_argument("--guest-instance", help="Absolute evidence case path on the registered participant")
-    cmd.add_argument("--guest-config", help="Absolute trusted CAF study config on the registered participant")
 
 
 def register(args):
