@@ -548,8 +548,8 @@ function renderWizardReview(){
  else configCard.append(el('p',sample?.profile?.tools||'Use the sample’s preset tools and guidance.'));
  const helpers=[...selectedToolHelpers,...selectedGeneratedHelpers].map(id=>[...helperCatalogEntries(),...(snapshot?.generated_helpers||[])].find(item=>item.id===id)?.name||id);
  const helperCard=section('helpers','Helpers',[['Enabled helpers',helpers.join(', ')||'None']]);for(const helper of helperCatalogEntries().filter(item=>selectedToolHelpers.has(item.id)))helperCard.append(el('p',helper.name+' adds: '+(helper.added_tools||helper.tools||[]).join(', '),'small'));
- section('limits','Trial limits',[['Repetitions per task / run configuration',$('eval-repetitions').value],['Maximum agent turns',$('eval-max_turns').value],['Participant active time',timeoutLabel($('eval-wall_seconds').value)],['Tool timeout',timeoutLabel($('eval-tool_timeout').value)],['Context window',$('eval-context_window').value+' tokens']]);
- section('hints','Hints & solutions',[['Progressive hints',$('provide-progressive-hints').checked?'Enabled':'Disabled'],['Turns without progress before a hint',$('eval-hint_stalled_turns').value],['Tries before walkthrough and answer',$('eval-max_tries_before_solution').value]]);
+ section('limits','Trial limits',[['Repetitions per task / run configuration',$('eval-repetitions').value],['Maximum agent turns',$('eval-max_turns').value],['Reserved final-answer turns',$('eval-final_answer_turns').value],['Participant active time',timeoutLabel($('eval-wall_seconds').value)],['Tool timeout',timeoutLabel($('eval-tool_timeout').value)],['Context window',$('eval-context_window').value+' tokens']]);
+ section('hints','Hints & solutions',[['Progressive hints',$('provide-progressive-hints').checked?'Enabled':'Disabled'],['Turns without progress before a hint',$('eval-hint_stalled_turns').value],['Tries before procedural walkthrough',$('eval-max_tries_before_solution').value]]);
  const prices=['participant-input','participant-output','judge-input','judge-output','generation'].filter(key=>$('price-'+key).value).map(key=>key.replaceAll('-',' ')+': $'+$('price-'+key).value);
  section('controls','Run controls',[['Reset lab before every trial',$('reset-each-trial').checked?'Yes':'No'],['Extra reset hooks',$('extra-reset-hooks').checked?'Enabled':'Disabled'],['Run configuration order seed',$('condition-order-seed').value],['Cost accounting',prices.join('; ')||'No prices supplied']]);
  section('judge','LLM judge',[['Judge',$('judge-enabled').checked?'Enabled':'Disabled'],['Model',$('judge-inherit').checked?'Uses participant model: '+(modelValue('model')||'not set'):$('judge-name').value],['Endpoint',$('judge-inherit').checked?modelValue('url'):$('judge-url').value],['Maximum judge turns',$('judge-max_turns').value],['Judge time limit',timeoutLabel($('judge-timeout_seconds').value)],['Output tokens per call',$('judge-max_tokens').value],['Intermediate progress review',$('judge-monitor_progress').checked?'Enabled':'Disabled'],['Progress check time limit',timeoutLabel($('judge-progress_timeout_seconds').value)],['Maximum progress checks',$('judge-progress_max_checks').value],['Credentials',$('judge-inherit').checked?'Stored host key for the participant endpoint':$('judge-clear-api-key').checked?'Clear stored key':$('judge-api-key').value?'New key supplied (hidden)':'Reuse stored host key']]);
@@ -619,22 +619,25 @@ for(const id of ['judge-enabled','judge-inherit','judge-monitor_progress','judge
 for(const id of ['judge-api-key','judge-url'])$(id).addEventListener('input',syncJudge);
 
 let customEvaluation={};
-const evaluationKeys=['repetitions','max_turns','wall_seconds','tool_timeout','context_window','hint_stalled_turns','max_tries_before_solution'];
+const evaluationKeys=['repetitions','max_turns','final_answer_turns','wall_seconds','tool_timeout','context_window','hint_stalled_turns','max_tries_before_solution'];
 function syncHintThreshold(){
  const input=$('eval-hint_stalled_turns'),enabled=$('provide-progressive-hints').checked,maxTurns=Number($('eval-max_turns').value);
  input.disabled=!enabled;
  input.max=String(Math.max(1,maxTurns-1));
  input.setCustomValidity(enabled&&maxTurns<=1?'Maximum agent turns must be at least 2 when progressive hints are enabled.':enabled&&Number(input.value)>=maxTurns?'Turns without progress before a hint must be less than maximum agent turns.':'');
+ const finalTurns=$('eval-final_answer_turns');
+ finalTurns.max=String(Math.min(2,Math.max(0,maxTurns-1)));
+ finalTurns.setCustomValidity(Number(finalTurns.value)>=maxTurns?'Reserve fewer final-answer turns than the maximum agent turns.':'');
 }
 function rememberEvaluationSettings(){
  if(!$('evaluation-settings').disabled)customEvaluation[$('experiment-sample').value]=Object.fromEntries(evaluationKeys.map(key=>[key,Number($('eval-'+key).value)]));
  updateEvaluationBudget();syncConditionOverview();
 }
 function renderEvaluationSettings(scenario,sample){
- const defaults={hint_stalled_turns:2,max_tries_before_solution:6,...(snapshot?.experiment_defaults?.evaluation||{repetitions:1,max_turns:snapshot?.scenarios?.max_turns||20,wall_seconds:snapshot?.scenarios?.wall_seconds||300,tool_timeout:60,context_window:8192})};
- const preset=scenario?defaults:{...defaults,repetitions:sample?.profile?.repetitions||1,max_turns:sample?.max_turns||3,wall_seconds:sample?.wall_seconds||120,tool_timeout:sample?.profile?.tool_timeout||30};
+ const defaults={hint_stalled_turns:2,max_tries_before_solution:6,final_answer_turns:2,...(snapshot?.experiment_defaults?.evaluation||{repetitions:1,max_turns:snapshot?.scenarios?.max_turns||20,wall_seconds:snapshot?.scenarios?.wall_seconds||300,tool_timeout:60,context_window:8192})};
+ const preset=scenario?{...defaults,final_answer_turns:2}:{...defaults,final_answer_turns:0,repetitions:sample?.profile?.repetitions||1,max_turns:sample?.max_turns||3,wall_seconds:sample?.wall_seconds||120,tool_timeout:sample?.profile?.tool_timeout||30};
  const values=customEvaluation[$('experiment-sample').value]||preset;
- for(const key of evaluationKeys)$('eval-'+key).value=values[key];
+ for(const key of evaluationKeys)$('eval-'+key).value=values[key]??preset[key];
  $('evaluation-settings').disabled=false;syncTimeoutControls(true);
  configureEvaluationTasks(scenario,sample);
  $('sample-scenario-info').hidden=scenario;
@@ -662,10 +665,10 @@ $('provide-progressive-hints').addEventListener('change',()=>{syncHintThreshold(
 function describeSample(){
  const scenario=$('experiment-sample').value==='scenarioforge-xml',sample=snapshot?.samples?.items.find(s=>s.id===$('experiment-sample').value);
  $('scenario-options').hidden=!scenario;
+ $('judge-resource-controls').hidden=!scenario;
  $('scenario-caf-scope').hidden=!scenario;
  $('scenario-allowed').required=scenario;
  renderEvaluationSettings(scenario,sample);
- $('judge-resource-controls').hidden=!scenario;
  ensureParticipantCondition();renderConditions();
  $('experiment-description').textContent=scenario?'Deploy and evaluate an existing ScenarioForge scenario.':sample?.description||'';
  updateEvaluationBudget();
@@ -1055,7 +1058,8 @@ function compactResource(name,checked,onChange,info,markers=[]){
 function initTrialLimitHelp(){
  const descriptions={
   repetitions:'Repeat every task once per run configuration for each repetition. Total trials = tasks × run configurations × repetitions.',
-  max_turns:'Maximum agent conversation turns per trial. The trial ends when the agent finishes or reaches a turn or time limit. With progressive hints enabled, this must exceed the hint interval.',
+  max_turns:'Maximum agent conversation turns per trial, including any reserved final-answer turns. The trial ends when the agent finishes or reaches a turn or time limit. With progressive hints enabled, this must exceed the hint interval.',
+  final_answer_turns:'Reserve up to two of the total agent turns for a final JSON flags answer. Tools are unavailable during this phase, and partial findings or an empty flags array are valid submissions.',
   wall_seconds:'Maximum participant active time per trial, in seconds. This is the limit behind “Guest wall-clock budget exceeded” and “Participant active-time budget exceeded”. Select No timeout to disable it (saved as wall_seconds: 0). Intermediate evidence-transfer and progress-judge waiting time are excluded and recorded separately. Judge reviews have separate time limits; maximum agent turns still applies.',
   tool_timeout:'Time in seconds before a running tool reaches its timeout checkpoint. CAF handles waiting, backgrounding or stopping according to the trial policy. If the participant active time limit is enabled, it can still stop an active tool. No timeout disables elapsed and idle tool checkpoints; a tool can wait indefinitely.',
   context_window:'Token budget used by CAF to manage conversation history and summarize older context. Choose a budget supported by the participant model; this setting does not increase the model’s own context capacity.'
@@ -1289,7 +1293,6 @@ async function loadParticipantTools(){
  participantToolsPromise=run();try{await participantToolsPromise;}finally{participantToolsPromise=null;}
 }
 $('load-participant-tools').addEventListener('click',()=>{if(!isBusy())loadParticipantTools();});
-
 $('judge-select-resources').addEventListener('click',async()=>{
  const status=$('judge-resource-status'),row=activeCondition,selectionId=$('scenario-selection').value;
  if(isBusy())return;

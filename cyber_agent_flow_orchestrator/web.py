@@ -426,8 +426,8 @@ def handler(dashboard, *, auth, proxy_key, origin):
                 stage = {'/api/experiments/create': 'create experiment',
                          '/api/experiments/delete': 'delete experiments', '/api/experiments/run': 'run experiment', '/api/experiments/stop': 'stop experiment',
                          '/api/experiments/analyze-rerun': 'analyze experiment and create assisted rerun',
-                         '/api/generated-helpers/review': 'review generated helper',
                          '/api/experiments/recommend-resources': 'select experiment resources',
+                         '/api/generated-helpers/review': 'review generated helper',
                          '/api/model-config': 'model settings', '/api/scenarios/list': 'list scenarios',
                          '/api/scenarios/references': 'load scenario reference', '/api/scenarios/tasks': 'load scenario tasks', '/api/samples/run': 'run sample',
                          '/api/roles': 'save VM roles', '/api/applications': 'application maintenance'}.get(path, 'request')

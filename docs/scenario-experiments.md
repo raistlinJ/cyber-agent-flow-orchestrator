@@ -91,10 +91,23 @@ Results show the exported task prompts, tool settings, model, and collected metr
 
 For a finished run, choose **Analyze, generate helper & rerun** in Results to run
 CAF's post-execution analyst on the collected participant transcript and tool-call
-records. CAF generates a concise procedural helper without private answers. The
+records. CAF generates a concise procedural helper that should be reviewed before
+reuse; the collected participant evidence may include released assistance. The
 orchestrator freezes the analysis and evidence hashes, pairs the source run's first
 condition with its assisted copy, and immediately queues a new experiment against
 the same saved scenario and execution settings. The source run is never modified.
+
+For a completed, verified single-task `flags_found` ScenarioForge run, choose
+**Results → Analysis & artifacts → Analyze this live run** to prepare a reviewed
+artifact study. Open its source record, select **Analyze evidence**, then set
+separate proposal counts for playbooks, text-processing tools, Markdown skills
+and advisory LoRA suggestions. Choose **Generate and review**, inspect the
+validated previews, select the desired artifacts, and **Save runnable experiment**.
+Use **Run experiment** to collect one selected-artifact rerun with the source
+run's frozen task and execution settings, then **Compare runs** against the
+source baseline. The selection shortcut chooses the first X validated candidates in
+displayed order; it does not imply a measured quality ranking. The completed
+source run and its private verifier are not edited.
 
 The generated Markdown also enters the owner's persistent helper library. Open
 **New experiment → Evaluation → Helpers** to inspect its provenance, preview its
@@ -155,7 +168,7 @@ Success criteria support exact JSON equality (`json_equals`), required output st
 
 The effective saved or generated definitions are embedded in a private snapshot of the selected XML. The source scenario is unchanged. Definitions are also saved as `inputs/evaluation-tasks.json`, retained on reruns and included in the run bundle; the reproduction bundle contains the evaluated XML with those tasks.
 
-Custom scenarios can set repetitions, maximum turns, trial seconds, tool timeout and context window below the tasks. Their baseline tools remain fixed. Sample tasks, budgets and conditions are locked to preserve the experiment design.
+Custom scenarios can set repetitions, maximum turns, reserved final-answer turns, participant active seconds, tool timeout and context window below the tasks. Reserved final-answer turns count within the maximum and disable tools so CAF can submit a partial JSON flags array before the cap. Their baseline tools remain fixed. Sample tasks, budgets and conditions are locked to preserve the experiment design.
 
 ### New experiment tabs
 
@@ -228,12 +241,13 @@ The Evaluation tab includes **Max tries before solution**, editable for samples
 and custom scenarios (default 6, range 1–1,000). With progressive hints enabled,
 a try is an agent turn without new observed progress; observing new evidence or
 new successful tool output resets the count. At the limit, the evaluator provides
-the **current challenge's facilitator walkthrough and exact answer/flag**.
+the **current challenge's procedural walkthrough**, with private answer checks
+and verifier values removed before release.
 ScenarioForge exports each challenge's guide section separately into private
 `challenge_solutions` metadata; unreleased solutions are never uploaded to CAF.
 Observed flags advance to the next unsolved challenge and reset its try count.
 For older task packages without guide sections, the fallback uses the reviewed
-task procedure/hints and exact verifier answer.
+task procedure and hints without the exact verifier answer.
 
 There are up to twelve ordinary coaching entries per challenge and at most one full solution per
 challenge. The same policy applies to every condition and is saved for reruns

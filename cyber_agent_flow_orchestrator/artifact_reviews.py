@@ -69,6 +69,10 @@ def comparison_runs(workspace, *, with_names=False):
     """Return only completed, operator-registered or generated runs for this owner."""
     completed = {}
     for key, data in _all(workspace):
+        # Live sources are compared through their native evaluator runs. Their
+        # compact review report is not an evidence-study comparison report.
+        if data.get("profile", {}).get("mode") == "live":
+            continue
         if data["type"] in ("source", "result"):
             output = Path(data["output"])
             if (output / "report.json").is_file():
@@ -178,7 +182,14 @@ def _native(dashboard, access, workspace, run_id):
     sources = [{"id": key, "name": r["name"], "provenance": r.get("provenance", "Registered CAF evidence study")} for key, r in _all(workspace)
                if package and r["type"] == "source" and r.get("package_hash") == package
                and r["profile"].get("native_run") == run_id]
-    return {"mode": "native", "name": run_id, "analysis": analysis, "sources": sources}
+    try:
+        from .live_artifact_review import native_source
+        native_source(workspace, run_id)
+        can_prepare_live = True
+    except (OSError, ValueError, KeyError, TypeError):
+        can_prepare_live = False
+    return {"mode": "native", "name": run_id, "analysis": analysis,
+            "sources": sources, "can_prepare_live": can_prepare_live}
 
 
 def _public(key, data):
@@ -271,7 +282,8 @@ def _start(workspace, request, execute):
 
 
 def dispatch(dashboard, access, action, data):
-    fields = {"list": set(), "native": {"run_id"}, "open": {"id"}, "job": {"id"}, "retry": {"id"},
+    fields = {"list": set(), "native": {"run_id"}, "prepare-native": {"run_id", "request_id"},
+              "open": {"id"}, "job": {"id"}, "retry": {"id"},
               "generate": {"id", "counts", "request_id"}, "save": {"id", "enabled", "name", "request_id"},
               "run": {"id", "request_id"}, "analyze": {"id", "request_id"}}
     if action not in fields or not isinstance(data, dict) or set(data) != fields[action]:
@@ -288,6 +300,13 @@ def dispatch(dashboard, access, action, data):
         return {"items": sorted(records, key=lambda r: r["created"], reverse=True), "jobs": jobs}
     if action == "native":
         return _native(dashboard, access, workspace, data["run_id"])
+    if action == "prepare-native":
+        from .live_artifact_review import prepare_native
+
+        def execute(root, new_key):
+            return prepare_native(dashboard, access, workspace, data["run_id"], root, new_key)
+
+        return _start(workspace, dict(data, action=action), execute)
     key = data["id"]
     if action == "job":
         return _job(workspace, key)
@@ -297,7 +316,7 @@ def dispatch(dashboard, access, action, data):
             raise ValueError("Only a failed or interrupted stage can be retried")
         saved = _read(_entry(workspace, key) / "job.json")["request"].copy()
         operation = saved.pop("action")
-        if operation not in {"analyze", "generate", "save", "run"}:
+        if operation not in {"prepare-native", "analyze", "generate", "save", "run"}:
             raise ValueError("Invalid saved action")
         return dispatch(dashboard, access, operation, saved)
     entry = _entry(workspace, key)
@@ -305,6 +324,9 @@ def dispatch(dashboard, access, action, data):
     source = _source(workspace, record)
     profile = source["profile"]
     venue = source.get("venue", "CAF host")
+    if profile.get("mode") == "live":
+        return _dispatch_live(dashboard, access, workspace, action, data,
+                              key, entry, record, source)
     arguments = ("--instance", profile["instance"], "--config", profile["config"])
     if action == "open":
         if record["type"] in ("source", "result"):
@@ -362,4 +384,73 @@ def dispatch(dashboard, access, action, data):
                                           "source": record["source"], "parent": key, "output": str(out),
                                           "package_hash": source["package_hash"], "created": _now()})
             return {"id": new_key}
+    return _start(workspace, dict(data, action=action), execute)
+
+
+def _dispatch_live(dashboard, access, workspace, action, data, key, entry, record, source):
+    """Route a verified native assessment through the live CAF adapter."""
+    from . import live_artifact_review as live
+
+    if action == "open":
+        return {"item": _public(key, record), "view": live.inspect(record, workspace)}
+    if action in {"analyze", "generate"}:
+        reuse_analysis = action == "generate" and record.get("operation") == "analyze"
+        if record["type"] != "source" and not reuse_analysis:
+            raise ValueError("Open the completed live source or its analysis")
+        if action == "generate":
+            _validate_counts(data["counts"])
+        source_id = key if record["type"] == "source" else record["source"]
+        def execute(root, new_key):
+            review_dir = root / "review"
+            if review_dir.is_symlink():
+                raise ValueError("Invalid live review directory")
+            if review_dir.exists():
+                shutil.rmtree(review_dir)
+            if action == "analyze":
+                live.analyze_source(access, workspace, source, review_dir)
+            else:
+                live.generate_candidates(access, workspace, source, review_dir, data["counts"],
+                    copy_analysis=Path(record["output"]) if reuse_analysis else None)
+            _publish(workspace, new_key, {
+                "type": "review", "operation": action, "name": source["name"] + " review",
+                "source": source_id, "parent": key, "base": source_id,
+                "source_output": source["output"], "output": str(review_dir),
+                "created": _now(), "venue": "Participant VM",
+            })
+            return {"id": new_key}
+    elif action == "save":
+        _record_type(workspace, key, {"review"})
+        def execute(root, new_key):
+            experiment_dir = root / "experiment"
+            if experiment_dir.is_symlink():
+                raise ValueError("Invalid live experiment directory")
+            if experiment_dir.exists():
+                shutil.rmtree(experiment_dir)
+            spec = live.save_selection(workspace, source, Path(record["output"]),
+                                       data["enabled"], data["name"], experiment_dir)
+            _publish(workspace, new_key, {
+                "type": "experiment", "name": spec["name"], "source": record["source"],
+                "parent": key, "enabled": [item["id"] for item in spec["enabled"]],
+                "output": str(experiment_dir), "source_output": source["output"],
+                "created": _now(), "venue": "Participant VM",
+            })
+            return {"id": new_key}
+    elif action == "run":
+        _record_type(workspace, key, {"experiment"})
+        def execute(root, new_key):
+            created = dashboard.scenarios.create_artifact_assisted(
+                access, source["profile"]["native_run"], data["request_id"],
+                Path(record["output"]), record["source"], source["package_hash"])
+            launch_id = hashlib.sha256(("live-artifact-launch:" + data["request_id"]).encode()).hexdigest()[:32]
+            launched = dashboard.scenarios.run_saved(access, created["run_id"], launch_id)
+            _publish(workspace, new_key, {
+                "type": "result", "name": record["name"] + " results",
+                "source": record["source"], "parent": key,
+                "native_run_id": launched["run_id"], "output": str(root),
+                "source_output": source["output"], "package_hash": source["package_hash"],
+                "created": _now(), "venue": "Participant VM",
+            })
+            return {"id": new_key}
+    else:
+        raise ValueError("Unsupported live artifact review action")
     return _start(workspace, dict(data, action=action), execute)

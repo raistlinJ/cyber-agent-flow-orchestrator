@@ -145,3 +145,63 @@ def test_local_analysis_publishes_model_briefs_together(tmp_path, monkeypatch):
     assert json.loads((saved / 'analysis.json').read_text()) == result
     with pytest.raises(FileExistsError):
         post_execution.analyze_local(tmp_path, 7200)
+
+
+def test_local_private_analysis_uses_evaluator_reference_on_host(tmp_path, monkeypatch):
+    (tmp_path / 'workflow.json').write_text('{"status":"completed_with_errors"}')
+    (tmp_path / 'runtime.yaml').write_text(
+        'backend: {type: fusion}\nmodel: {provider: openai, name: fixture, url: https://example.invalid, ssl_verify: true}'
+    )
+    evaluation = tmp_path / 'evaluation'
+    attempt = evaluation / 'trials/trial-000001/attempt-0001'
+    session = attempt / 'guest-output/runs/session'
+    session.mkdir(parents=True)
+    (session / 'transcript.md').write_text('Participant tried a probe')
+    ev.write_json(evaluation / 'manifest.json', {
+        'schedule': [{'trial_id': 'trial-000001', 'task_id': 'solve'}],
+        'spec': {'tasks': [{'id': 'solve', 'rubric': {'criteria': [
+            {'id': 'c1', 'private_reference': 'Private expected proof'}
+        ]}}], 'suite_snapshot': {'task_metadata': {'solve': {}}}},
+    })
+    ev.write_json(attempt / 'reference-material.json', {
+        'challenge_solutions': [{'text': 'Private procedure'}]
+    })
+    called = {}
+    def host(runtime, run_id, payload, sources, progress, *, timeout, engine_path, model_override):
+        called['payload'] = payload
+        assert timeout == 120 and engine_path is None and model_override is None
+        return {'analysis': 'Private comparison', 'scaffolding': {'fix': 'Synthetic acceptance cases'}}
+    monkeypatch.setattr(post_execution, '_analyze_host', host)
+    monkeypatch.setattr(post_execution, '_analyze_guest', lambda *a, **k: 1 / 0)
+    saved = post_execution.analyze_local(tmp_path, 120, include_ground_truth=True)
+    assert 'Private expected proof' in called['payload']['ground_truth_artifacts'][0]['content']
+    assert 'Private expected proof' not in called['payload']['transcript']
+    assert (saved / 'scaffolding/fix/CLAUDE_PROMPT.md').read_text() == 'Synthetic acceptance cases'
+
+
+def test_host_analysis_discards_private_input_after_model_call(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    engine = tmp_path / 'caf'
+    (engine / 'venv/bin').mkdir(parents=True)
+    (engine / 'venv/bin/python').write_text('')
+    (engine / 'post_run_analysis.py').write_text('')
+    seen = {}
+    def run(command, **kwargs):
+        source, output = Path(command[4]), Path(command[5])
+        seen['source'] = source
+        seen['payload'] = json.loads(source.read_text())
+        output.write_text(json.dumps({'version': 1, 'analysis': 'Development finding',
+            'scaffolding': {}, 'ground_truth_sources': [{'name': 'private.md'}]}))
+        return SimpleNamespace(returncode=0)
+    monkeypatch.setattr(post_execution.subprocess, 'run', run)
+    payload = {'run_id': 'trial', 'transcript': 'Observed', 'annotations': '', 'tool_calls': [],
+        'metadata': {}, 'ground_truth_artifacts': [{'name': 'private.md', 'content': 'Private answer'}]}
+    runtime = {'model': {'provider': 'openai', 'name': 'fixture', 'url': 'https://example.invalid',
+        'ssl_verify': True}, 'judge': {'model': {'provider': 'openai', 'name': 'host-judge',
+        'url': 'https://host.example.invalid/v1', 'ssl_verify': True}}}
+    result = post_execution._analyze_host(runtime, 'trial', payload, [], lambda *_: None,
+        timeout=120, engine_path=engine)
+    assert seen['payload']['ground_truth_artifacts'][0]['content'] == 'Private answer'
+    assert seen['payload']['model']['name'] == 'host-judge'
+    assert not seen['source'].exists()
+    assert 'Private answer' not in json.dumps(result)

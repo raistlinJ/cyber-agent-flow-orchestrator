@@ -4,6 +4,7 @@ const button = document.querySelector('#compare');
 const statusText = document.querySelector('#comparison-status');
 const results = document.querySelector('#comparison-results');
 const output = document.querySelector('#performance-rows');
+const requestedIds = new URLSearchParams(location.search).getAll('id');
 
 function selected() {
     return [...options.querySelectorAll('input:checked')].map(input => input.value);
@@ -40,7 +41,7 @@ button.addEventListener('click', async () => {
         const data = await request(ids);
         output.replaceChildren();
         const metrics = ['flags_in_answer', 'flags_recovered', 'flags_observed', 'valid_format', 'verified_success',
-            'mean_score', 'hints_released', 'solutions_released', 'elapsed_seconds'];
+            'mean_score', 'hints_released', 'solutions_released', 'tool_calls', 'failed_tool_calls', 'elapsed_seconds'];
         const visible = metrics.map(key => data.conditions.some(row => row[key] != null));
         const headings = document.querySelectorAll('#comparison-results th');
         visible.forEach((show, i) => { headings[3 + i].hidden = !show; });
@@ -52,7 +53,8 @@ button.addEventListener('click', async () => {
                 metric(row.verified_success, row.trials),
                 metric(row.mean_score && {...row.mean_score, value:(100 * row.mean_score.value).toFixed(1) + '%'}, row.trials),
                 metric(row.hints_released, row.trials),
-                metric(row.solutions_released, row.trials), metric(row.elapsed_seconds, row.trials, true)]) {
+                metric(row.solutions_released, row.trials), metric(row.tool_calls, row.trials),
+                metric(row.failed_tool_calls, row.trials), metric(row.elapsed_seconds, row.trials, true)]) {
                 const cell = document.createElement('td');
                 if (tr.children.length >= 3) cell.hidden = !visible[tr.children.length - 3];
                 cell.textContent = String(text);
@@ -67,6 +69,7 @@ button.addEventListener('click', async () => {
     finally { options.disabled = false; button.disabled = false; }
 });
 request([]).then(data => {
+    const available = new Set(data.runs.map(run => run.id));
     for (const run of data.runs) {
         const label = document.createElement('label');
         label.className = 'study-member';
@@ -76,6 +79,13 @@ request([]).then(data => {
         label.append(checkbox, document.createTextNode(run.kind + ' · ' + run.name +
             (run.name === run.run ? '' : ' · ' + run.run)));
         options.append(label);
+    }
+    if (requestedIds.length >= 2 && requestedIds.length <= 16 &&
+        new Set(requestedIds).size === requestedIds.length && requestedIds.every(id => available.has(id))) {
+        for (const input of options.querySelectorAll('input')) input.checked = requestedIds.includes(input.value);
+        selectionChanged();
+        button.click();
+        return;
     }
     statusText.textContent = data.runs.length < 2
         ? 'Two saved runs are needed for a comparison. ' + data.runs.length + ' available.'

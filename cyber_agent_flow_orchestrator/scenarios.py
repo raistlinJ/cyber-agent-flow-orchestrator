@@ -1,6 +1,7 @@
 """Saved ScenarioForge XML experiments using the existing host workflow."""
 from copy import deepcopy
 from pathlib import Path
+import hashlib
 import ipaddress
 import json
 import re
@@ -51,11 +52,11 @@ def networks(text, required=False):
 
 EVALUATION_LIMITS = dict(repetitions=(1, 100), max_turns=(1, 1000), wall_seconds=(0, 86400),
                          tool_timeout=(0, 3600), context_window=(1, 1000000), hint_stalled_turns=(1, 1000),
-                         max_tries_before_solution=(1, 1000))
+                         max_tries_before_solution=(1, 1000), final_answer_turns=(0, 2))
 
 
 def evaluation_settings(value):
-    optional = {'hint_stalled_turns', 'max_tries_before_solution'}
+    optional = {'hint_stalled_turns', 'max_tries_before_solution', 'final_answer_turns'}
     if not isinstance(value, dict) or set(value) - set(EVALUATION_LIMITS) or set(EVALUATION_LIMITS) - optional - set(value):
         raise SampleRequestError('Supply repetitions, max_turns, wall_seconds, tool_timeout and context_window')
     for name, (minimum, maximum) in EVALUATION_LIMITS.items():
@@ -63,6 +64,8 @@ def evaluation_settings(value):
             continue
         if type(value[name]) is not int or not minimum <= value[name] <= maximum:
             raise SampleRequestError(f'{name} must be an integer from {minimum} to {maximum}')
+    if value.get('final_answer_turns', 0) >= value['max_turns']:
+        raise SampleRequestError('Reserve fewer final-answer turns than maximum agent turns')
     return dict(value, hint_stalled_turns=value.get('hint_stalled_turns', 2))
 
 
@@ -655,6 +658,166 @@ class ScenarioExperiments:
                 if helper_id is not None:
                     record['post_execution']['helper_id'] = helper_id
                 record['message'] = 'Ready. This derived experiment compares each original condition with its CAF-generated helper.'
+                ev.write_json(output / 'workflow.json', record)
+            except BaseException:
+                shutil.rmtree(destination, ignore_errors=True)
+                shutil.rmtree(output, ignore_errors=True)
+                raise
+        return dict(run_id=run_id, status='ready')
+
+    def create_artifact_assisted(self, access, source_run_id, request_id, experiment_dir, source_id, package_hash):
+        """Freeze a paired live run with explicitly selected CAF artifacts."""
+        from .artifact_reviews import _entry, _live_package
+        from .live_artifact_review import native_source, _private_literals, _safe_text, generated_tool_name
+        if (not re.fullmatch('[0-9a-f]{32}', request_id)
+                or not re.fullmatch(r'scenario-[0-9a-f]{32}', source_run_id)):
+            raise SampleRequestError('Invalid live artifact experiment request')
+        workspace = Workspace(self.root, access.username)
+        source = workspace.run_path(source_run_id)
+        if _live_package(workspace, source_run_id) != package_hash:
+            raise SampleRequestError('The verified source scenario changed')
+        binding = native_source(workspace, source_run_id)
+        experiment_dir = Path(experiment_dir)
+        spec = ev.read_json(experiment_dir / 'experiment.json')
+        saved_binding = _entry(workspace, source_id) / 'source' / 'binding.json'
+        if (spec.get('version') != 1 or spec.get('source_run_id') != source_run_id
+                or spec.get('package_hash') != package_hash
+                or not isinstance(spec.get('enabled'), list)):
+            raise SampleRequestError('The selected live artifacts have an invalid source')
+        # The source binding is in the owner-private review workspace, not a
+        # browser-provided path. Recheck it before copying any run inputs.
+        if (saved_binding.is_symlink() or saved_binding.parent.is_symlink()
+                or saved_binding.parent.parent.is_symlink()
+                or not saved_binding.is_file()
+                or hashlib.sha256(saved_binding.read_bytes()).hexdigest() != spec.get('source_binding_sha256')
+                or ev.read_json(saved_binding) != binding):
+            raise SampleRequestError('The reviewed live baseline binding changed')
+        selected = []
+        literals = _private_literals(source)
+        for item in spec['enabled']:
+            if (not isinstance(item, dict) or set(item) != {'id', 'kind', 'candidate_sha256', 'validation_sha256', 'tool_name'}
+                    or item['kind'] not in {'playbook', 'skill', 'tool'}
+                    or not re.fullmatch(r'(?:playbook|skill|tool)-[0-9]{3}', item['id'])):
+                raise SampleRequestError('Invalid selected artifact')
+            folder = experiment_dir / 'artifacts' / item['id']
+            candidate_file, receipt_file = folder / 'candidate.json', folder / 'validation.json'
+            if (candidate_file.is_symlink() or receipt_file.is_symlink()
+                    or hashlib.sha256(candidate_file.read_bytes()).hexdigest() != item['candidate_sha256']
+                    or hashlib.sha256(receipt_file.read_bytes()).hexdigest() != item['validation_sha256']):
+                raise SampleRequestError('Selected artifact changed after validation')
+            candidate, receipt = ev.read_json(candidate_file), ev.read_json(receipt_file)
+            if candidate.get('kind') != item['kind'] or receipt.get('status') != 'passed':
+                raise SampleRequestError('Selected artifact has an invalid CAF receipt')
+            _safe_text(candidate, literals)
+            if item['kind'] == 'tool' and item['tool_name'] != generated_tool_name(candidate):
+                raise SampleRequestError('Selected generated tool name changed')
+            selected.append((item, candidate))
+        if sum(item['kind'] == 'tool' for item, _ in selected) > 3:
+            raise SampleRequestError('Select at most three generated tools')
+        run_id = 'scenario-' + request_id
+        output = workspace.run_path(run_id)
+        source_inputs = workspace.path / 'inputs' / source_run_id
+        destination = workspace.path / 'inputs' / run_id
+        with self.samples.lock, submission_lock(workspace):
+            if output.exists():
+                record = ev.read_json(output / 'workflow.json')
+                prior = record.get('post_execution', {})
+                chosen = [{'id': item['id'], 'candidate_sha256': item['candidate_sha256']}
+                          for item, _ in selected]
+                if (prior.get('source_run_id') != source_run_id
+                        or prior.get('package_hash') != package_hash
+                        or prior.get('selected_artifact_hashes') != chosen):
+                    raise SampleRequestError('Request ID belongs to another derived experiment')
+                return dict(run_id=run_id, status=record['status'])
+            if not source_inputs.is_dir() or source_inputs.is_symlink():
+                raise SampleRequestError('Frozen source inputs are unavailable')
+            shutil.copytree(source_inputs, destination)
+            try:
+                cfg = yaml.safe_load((destination / 'workflow.yaml').read_text())
+                saved_runtime = yaml.safe_load((destination / 'runtime.yaml').read_text())
+                conditions = saved_runtime.get('conditions', [])
+                original = next((c for c in conditions if c['id'] == binding['baseline_condition']), None)
+                if original is None or original.get('generated_tools'):
+                    raise SampleRequestError('Source baseline must have native tools only')
+                original = deepcopy(original)
+                for key in ('catalog', 'guidance_files'):
+                    paths = [original[key]] if key == 'catalog' else original.get(key, [])
+                    mapped = [str(destination / Path(path).relative_to(source_inputs))
+                              if Path(path).is_relative_to(source_inputs) else path for path in paths]
+                    original[key] = mapped[0] if key == 'catalog' else mapped
+                assisted = deepcopy(original)
+                assisted['id'] = (original['id'][:55].rstrip('-_') or 'baseline') + '-selected-artifacts'
+                assisted['generated_tools'] = []
+                artifact_names = []
+                for item, candidate in selected:
+                    if item['kind'] in {'playbook', 'skill'}:
+                        path = destination / ('selected-' + item['id'] + '.md')
+                        private_file(path, candidate['markdown'].encode())
+                        assisted.setdefault('guidance_files', []).append(str(path))
+                    else:
+                        generated_name = item['tool_name']
+                        if (not isinstance(generated_name, str)
+                                or not re.fullmatch(r'evidence_[a-z0-9_]{1,75}', generated_name)):
+                            raise SampleRequestError('Invalid selected generated tool name')
+                        assisted['generated_tools'].append(candidate)
+                        artifact_names.append(generated_name)
+                assisted['tools'] = list(dict.fromkeys([*assisted['tools'], *artifact_names]))
+                # The registered source is the baseline; launch only one
+                # selected-artifact rerun in this derived native experiment.
+                saved_runtime['conditions'] = [assisted]
+                engine = saved_runtime['engine']
+                frozen_command = engine.get('mcp_server_command')
+                root_command = ['/usr/bin/sudo', '-n', '/usr/local/sbin/caf-root-mcp']
+                caf_command = [engine['python'], str(Path(engine['path']) / 'mcp_composite.py'), engine['path']]
+                source_journal = ev.read_json(source / 'workflow.json')
+                root_ready = source_journal.get('root_mcp_preflight', {})
+                attested_root = (frozen_command == root_command and isinstance(root_ready, dict)
+                                 and root_ready.get('status') == 'ready' and root_ready.get('uid') == 0)
+                if not artifact_names:
+                    # Guidance alone needs no new MCP catalog; retain the exact
+                    # source launcher for both paired arms.
+                    launcher_source = 'frozen-source-command' if frozen_command else 'frozen-default'
+                    root_tool_parity = True if attested_root else False if not frozen_command or frozen_command == caf_command else None
+                elif frozen_command == root_command:
+                    if not attested_root:
+                        raise SampleRequestError('Frozen root MCP launcher lacks a successful preflight')
+                    launcher_source, root_tool_parity = 'frozen-root-composite', True
+                elif frozen_command == caf_command:
+                    launcher_source, root_tool_parity = 'frozen-caf-composite', False
+                elif frozen_command is None:
+                    engine['mcp_server_command'] = caf_command
+                    launcher_source, root_tool_parity = 'caf-composite-fallback', False
+                else:
+                    raise SampleRequestError('Frozen MCP launcher does not advertise generated CAF tools')
+                cfg['reset_each_trial'] = True
+                source_collect = deepcopy(cfg.get('collect', {}))
+                cfg['collect'] = {}
+                if original['id'] in source_collect:
+                    cfg['collect'][assisted['id']] = deepcopy(source_collect[original['id']])
+                cfg['id'] = run_id
+                if cfg['scenarioforge'].get('mode') == 'execute':
+                    cfg['scenarioforge']['suite_id'] = run_id
+                private_file(destination / 'runtime.yaml', yaml.safe_dump(saved_runtime).encode(), replace=True)
+                private_file(destination / 'workflow.yaml', yaml.safe_dump(cfg).encode(), replace=True)
+                cfg, runtime, _, identity = load(destination / 'workflow.yaml')
+                private_directory(output)
+                if (source / 'inputs').is_dir():
+                    shutil.copytree(source / 'inputs', output / 'inputs')
+                else:
+                    private_directory(output / 'inputs')
+                record = self.record(cfg, runtime, identity,
+                                     deepcopy(ev.read_json(source / 'workflow.json')['scenario_experiment']), request_id)
+                record['task_design'] = deepcopy(ev.read_json(source / 'workflow.json').get('task_design', []))
+                record['post_execution'] = {'kind': 'caf-live-artifact-comparison',
+                    'source_run_id': source_run_id, 'package_hash': package_hash,
+                    'source_binding_sha256': spec['source_binding_sha256'],
+                    'enabled': [item['id'] for item, _ in selected],
+                    'selected_artifact_hashes': [{'id': item['id'], 'candidate_sha256': item['candidate_sha256']}
+                                                 for item, _ in selected],
+                    'baseline_condition': original['id'], 'assisted_condition': assisted['id'],
+                    'mcp_launcher_source': launcher_source,
+                    'root_tool_parity': root_tool_parity}
+                record['message'] = 'Ready. This one assisted rerun is compared with the frozen source baseline.'
                 ev.write_json(output / 'workflow.json', record)
             except BaseException:
                 shutil.rmtree(destination, ignore_errors=True)

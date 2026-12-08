@@ -494,7 +494,22 @@ analyze it on the participant VM, freezes the generated Markdown helper, builds
 paired original/helper conditions and queues the derived experiment. A progress
 link opens when launch succeeds. The action excludes judge and private-reference
 files, preserves the source run, and records parent/evidence/model lineage in the
-new run. It uses the participant model credential already stored in the guest.
+new run. The collected participant transcript may itself contain released
+assistance, so review generated guidance before reuse. It uses the participant
+model credential already stored in the guest.
+
+For a completed verified single-task `flags_found` ScenarioForge run, use the
+separate **Analysis & artifacts** link in Results to prepare a live artifact
+study. In that view, choose **Analyze this live run**, **Analyze evidence**, and
+the desired playbook, tool, skill and LoRA suggestion counts. After CAF validates
+the candidates, inspect each preview, select eligible artifacts, and **Save
+runnable experiment**. **Run experiment** queues one selected-artifact rerun
+with the saved task and execution settings; its result page shows native run status,
+refreshes scores while the run is active, and links to progress or results. The
+manual **Refresh results** control is available throughout. When the rerun
+finishes, **Compare runs** opens with the source baseline and selected-artifact
+rerun preselected. The **Select first X validated**
+shortcut uses displayed order, not a measured quality rank.
 
 ![Separate results window with simulated trial results](images/results-window.png)
 
@@ -918,6 +933,12 @@ active time limit (seconds)**, saved as `runtime.execution.wall_seconds`. Its
 **No timeout** toggle saves `0`; maximum turns and other enabled timeouts still
 apply. The review page shows the chosen limit. Rerunning an existing experiment
 reuses its frozen settings; create a new experiment to use a different limit.
+
+For custom ScenarioForge experiments, **Reserved final-answer turns** allocates
+zero to two of the maximum agent turns to a tool-free JSON submission phase.
+The remaining turns are available for assessment. Set the same reserve for all
+run configurations so a partial flag list can still be scored when assessment
+reaches its turn cap.
 
 When you save or use participant model settings, the orchestrator calls the
 provisioner's `/usr/local/sbin/update-llm-destination` utility. It updates the

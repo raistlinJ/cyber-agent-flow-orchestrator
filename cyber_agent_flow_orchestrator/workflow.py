@@ -306,6 +306,22 @@ def run(config, output, *, resume=False, retry_steps=False, retry_failed=False, 
                     runtime['execution']['network_policy']['allow'] = sorted({str(ip) + '/32' for ip in addresses})
                     journal['runtime'] = deepcopy(runtime)
                     wf.save()
+                if journal.get('scenario_experiment'):
+                    from .lab_hostnames import pin_declared_hostnames
+                    pinned = pin_declared_hostnames(
+                        snapshot, runtime['execution']['network_policy'])
+                    if journal.get('hostname_scope') and journal['hostname_scope'] != pinned:
+                        raise ValueError('Frozen participant DNS scope changed since the prior readiness check')
+                    journal['hostname_scope'] = pinned
+                    if runtime['engine'].get('mcp_server_command') == [
+                            '/usr/bin/sudo', '-n', '/usr/local/sbin/caf-root-mcp']:
+                        journal['root_mcp_preflight'] = wf.agent.call(
+                            runtime['backend']['participant_vmid'], 'root_mcp_preflight',
+                            user=runtime['backend']['user'],
+                            network_policy=runtime['execution']['network_policy'],
+                            tool_timeout=runtime['execution']['tool_timeout'], timeout=45)
+                    journal['runtime'] = deepcopy(runtime)
+                    wf.save()
             wf.notify('Capturing scenario reproduction files')
             with step(wf, "reproduction"), observe_transfers(wf):
                 checkpoint(wf, 'Collecting reproduction XML and assets; validating the importable bundle')

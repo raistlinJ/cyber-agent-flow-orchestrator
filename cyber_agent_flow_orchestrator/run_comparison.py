@@ -14,6 +14,34 @@ def _optional(root, name):
         return {}
 
 
+def _tool_use(directory, attempt_path):
+    """Count durable CAF calls without exposing their arguments or output."""
+    sessions = directory / attempt_path / "guest-output" / "runs"
+    if sessions.is_symlink() or not sessions.is_dir():
+        return None, None
+    files = []
+    for session in sessions.iterdir():
+        calls = session / "tool_calls"
+        if session.is_symlink() or calls.is_symlink():
+            return None, None
+        if calls.is_dir():
+            files.extend(calls.glob("*.json"))
+            if len(files) > 5_000:
+                return None, None
+    failed = 0
+    for path in files:
+        try:
+            if path.is_symlink() or path.stat().st_size > 2_000_000:
+                return len(files), None
+            record = saved_json(directory, path.relative_to(directory).as_posix())
+        except (OSError, ValueError, TypeError):
+            return len(files), None
+        if not isinstance(record, dict) or type(record.get("exit_code")) is not int:
+            return len(files), None
+        failed += record["exit_code"] != 0 or record.get("cancelled") is True
+    return len(files), failed
+
+
 def choices(workspace):
     from .artifact_reviews import comparison_runs
 
@@ -46,19 +74,25 @@ def _credit_from_verifier(directory, row, task):
     evaluation = _optional(directory, root + "/evaluation.json")
     exact = evaluation.get("deterministic", evaluation)
     progress = _optional(directory, root + "/progress.json")
-    raw = _optional(directory, root + "/worker-result.json").get("final_answer")
+    worker = _optional(directory, root + "/worker-result.json")
+    raw = worker.get("final_answer")
     checks = exact.get("checks", [])
     valid_checks = (
         len(checks) == len(expected)
         and {c.get("name") for c in checks} == set(expected)
         and all(type(c.get("passed")) is bool for c in checks)
     )
+    scored = worker.get("status") == "completed" and exact.get("valid_format") is True and valid_checks
+    tool_calls, failed_tool_calls = _tool_use(directory, root)
     return {
         "flags_available": len(expected),
         "flags_in_answer": sum(value in raw for value in expected.values()) if isinstance(raw, str) else None,
-        "flags_recovered": sum(c["passed"] for c in checks) if valid_checks else None,
+        "flags_recovered": sum(c["passed"] for c in checks) if scored else None,
         "flags_observed": progress.get("flags_observed", row.get("flags_observed")),
         "valid_format": exact.get("valid_format"),
+        "scored": scored,
+        "tool_calls": tool_calls,
+        "failed_tool_calls": failed_tool_calls,
     }
 
 
@@ -71,7 +105,7 @@ def _native_conditions(path):
     for row in reporting.attempts(directory):
         result = _credit_from_verifier(directory, row, tasks.get(row.get("task_id"), {}))
         for key in ("elapsed_seconds", "hints_released", "solutions_released", "verified_success", "score"):
-            result[key] = row.get(key)
+            result[key] = row.get(key) if key not in {"verified_success", "score"} or result.get("scored") else None
         groups.setdefault(row["condition_id"], []).append(result)
     return groups
 
@@ -108,7 +142,7 @@ def summarize(rows):
     for key in ("valid_format", "verified_success"):
         values = [r[key] for r in rows if type(r.get(key)) is bool]
         metrics[key] = {"value": sum(values), "total": len(values)} if values else None
-    for key in ("hints_released", "solutions_released", "elapsed_seconds"):
+    for key in ("hints_released", "solutions_released", "elapsed_seconds", "tool_calls", "failed_tool_calls"):
         values = [
             r[key] for r in rows if type(r.get(key)) in (int, float) and math.isfinite(r[key]) and r[key] >= 0
         ]

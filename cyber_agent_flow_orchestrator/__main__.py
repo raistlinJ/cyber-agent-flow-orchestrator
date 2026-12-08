@@ -59,6 +59,14 @@ def main(argv=None):
             launch.add_argument('--retry-failed', action='store_true')
     analysis = commands.add_parser('analyze-local', help='Analyze a finished local Fusion run and save CAF recommendation briefs')
     analysis.add_argument('output', type=Path, help='Trusted local workflow output directory')
+    analysis.add_argument('--with-ground-truth', action='store_true', help='Use frozen evaluator references in host-only artifact development')
+    analysis.add_argument('--ground-truth-file', action='append', type=Path, default=[], help='Additional private text reference; repeat as needed')
+    analysis.add_argument('--analysis-engine', type=Path, help='Host CAF checkout for private analysis (default sibling checkout)')
+    analysis.add_argument('--analysis-provider', help='Override the host analysis provider')
+    analysis.add_argument('--analysis-url', help='Override the host analysis endpoint')
+    analysis.add_argument('--analysis-model', help='Override the host analysis model')
+    analysis.add_argument('--analysis-api-key-env', help='Host environment variable containing the model key')
+    analysis.add_argument('--analysis-no-verify-tls', action='store_true', help='Disable TLS verification for the host analysis endpoint')
     analysis.add_argument('--timeout-seconds', type=int, default=3600, help='Post-run model job budget in seconds')
     cleanup = commands.add_parser('recover', help='Stop and collect journaled jobs without launching new work')
     cleanup.add_argument('--output', required=True)
@@ -128,7 +136,14 @@ def main(argv=None):
         from . import service
         if args.command == 'analyze-local':
             from .post_execution import analyze_local
-            print(analyze_local(args.output, args.timeout_seconds))
+            print(analyze_local(args.output, args.timeout_seconds,
+                include_ground_truth=args.with_ground_truth,
+                ground_truth_files=args.ground_truth_file, analysis_engine=args.analysis_engine,
+                analysis_model={key: value for key, value in {
+                    'provider': args.analysis_provider, 'url': args.analysis_url,
+                    'name': args.analysis_model, 'api_key_env': args.analysis_api_key_env,
+                    'ssl_verify': False if args.analysis_no_verify_tls else None,
+                }.items() if value is not None}))
             return 0
         if args.command == 'serve':
             from .bootstrap import prepare

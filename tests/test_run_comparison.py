@@ -57,7 +57,7 @@ def test_recorded_native_partial_credit_missing_data_and_retries(tmp_path, monke
     )
     row, partner, empty = comparison.compare(owner, ["run:real", "evidence:r2"])["conditions"]
     assert row["trials"] == 1 and row["flags_in_answer"]["value"] == 2
-    assert row["flags_recovered"] == {"value": 0, "total": 2, "trials": 1}
+    assert row["flags_recovered"] is None
     assert row["flags_observed"] is None and row["hints_released"]["value"] == 0
     assert row["valid_format"]["total"] == 1 and row["valid_format"]["value"] == 0
     assert partner["flags_in_answer"] is None and empty["trials"] == 0
@@ -66,6 +66,39 @@ def test_recorded_native_partial_credit_missing_data_and_retries(tmp_path, monke
         comparison.compare(owner, ["run:../other"])
     with pytest.raises(ValueError):
         comparison.compare(owner, ["run:real", "run:real"])
+
+
+def test_unscored_budget_exhaustion_never_becomes_zero_flags(tmp_path):
+    directory = tmp_path / "evaluation"
+    root = "trials/one/attempt-0001"
+    task = {"verifier": {"type": "flags_found", "expected": {"one": "FLAG{A}"}}}
+    put(directory / root / "worker-result.json", {"status": "budget_exceeded", "final_answer": ""})
+    put(directory / root / "evaluation.json", {"deterministic": {
+        "valid_format": False, "checks": [{"name": "one", "passed": False}],
+    }})
+    result = comparison._credit_from_verifier(directory, {"attempt_path": root}, task)
+    assert result["flags_available"] == 1
+    assert result["flags_recovered"] is None
+    assert result["scored"] is False
+
+
+def test_native_tool_use_counts_recorded_failures_without_raw_outputs(tmp_path):
+    directory = tmp_path / "evaluation"
+    root = "trials/one/attempt-0001"
+    task = {"verifier": {"type": "flags_found", "expected": {"one": "FLAG{A}"}}}
+    put(directory / root / "worker-result.json", {"status": "completed", "final_answer": '{"flags":["FLAG{A}"]}'})
+    put(directory / root / "evaluation.json", {"deterministic": {
+        "valid_format": True, "checks": [{"name": "one", "passed": True}],
+    }})
+    for index, code in enumerate((0, 1), 1):
+        put(directory / root / f"guest-output/runs/session/tool_calls/{index:03d}_tool.json",
+            {"tool": "shell_dangerous", "exit_code": code, "result": "private output"})
+    result = comparison._credit_from_verifier(directory, {"attempt_path": root}, task)
+    assert result["tool_calls"] == 2 and result["failed_tool_calls"] == 1
+    metrics = comparison.summarize([result])
+    assert metrics["tool_calls"]["value"] == 2
+    assert metrics["failed_tool_calls"]["value"] == 1
+    assert "private output" not in json.dumps(metrics)
 
 
 def test_real_guest_receipt_host_score_requires_complete_pair():

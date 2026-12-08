@@ -7,6 +7,8 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import subprocess
+import tempfile
 import uuid
 
 from cyber_agent_flow_eval import integration as ev
@@ -108,7 +110,7 @@ def collect_participant_evidence(run: Path) -> tuple[dict, list[dict]]:
     return payload, sources
 
 
-def analyze(access, root, run_id, progress=lambda step, message: None):
+def analyze(access, root, run_id, progress=lambda step, message: None, *, projected_binding=None):
     """Run CAF's headless analyzer inside the participant VM."""
     if not isinstance(run_id, str) or not re.fullmatch(r"scenario-[0-9a-f]{32}", run_id):
         raise SampleRequestError("Choose a saved scenario experiment")
@@ -120,14 +122,18 @@ def analyze(access, root, run_id, progress=lambda step, message: None):
     }:
         raise SampleRequestError("Post-execution analysis requires a finished scenario experiment")
     progress(1, "Selecting participant-visible transcripts and tool evidence")
-    payload, sources = collect_participant_evidence(run)
+    if projected_binding is None:
+        payload, sources = collect_participant_evidence(run)
+    else:
+        from .live_artifact_review import collect_projected_evidence
+        payload, sources = collect_projected_evidence(run, projected_binding)
     runtime = record["runtime"]
     access.require_vm(runtime["backend"]["participant_vmid"])
     with authorized_operations(access.qm):
-        return _analyze_guest(runtime, run_id, payload, sources, progress)
+        return _analyze_guest(runtime, run_id, payload, sources, progress, redact_errors=projected_binding is not None)
 
 
-def _analyze_guest(runtime, run_id, payload, sources, progress, *, timeout=3600, draft_path=None):
+def _analyze_guest(runtime, run_id, payload, sources, progress, *, timeout=3600, draft_path=None, redact_errors=False):
     model = deepcopy(runtime["model"])
     required = ("provider", "name", "url", "ssl_verify")
     if any(key not in model for key in required):
@@ -165,6 +171,8 @@ def _analyze_guest(runtime, run_id, payload, sources, progress, *, timeout=3600,
             finally:
                 agent.call(vmid, "unlink", path=result["log_path"])
             if result["exitcode"]:
+                if redact_errors:
+                    raise SampleRequestError("CAF post-run analysis failed")
                 raise SampleRequestError("CAF post-run analysis failed: " + (log[-2000:] or "no command output"))
             progress(4, "Collecting the analysis and recommendation briefs" if draft_path is not None
                      else "Collecting and validating the generated helper")
@@ -200,7 +208,63 @@ def _analyze_guest(runtime, run_id, payload, sources, progress, *, timeout=3600,
     return analysis
 
 
-def analyze_local(run, timeout=3600):
+def _development_references(run, additional_files=()):
+    """Read frozen evaluator references on the host, outside participant inputs."""
+    attempts = _latest_attempts(run / "evaluation")
+    if len(attempts) + len(additional_files) > 8:
+        raise ValueError("Choose at most eight private reference files or trials")
+    artifacts = [ev.development_reference(run / "evaluation", attempt) for attempt in attempts]
+    for supplied in additional_files:
+        source = Path(supplied).expanduser()
+        if source.is_symlink():
+            raise ValueError("Ground truth must be a regular text file up to 64 KiB")
+        path = source.resolve(strict=True)
+        if not path.is_file() or path.stat().st_size > 64 * 1024:
+            raise ValueError("Ground truth must be a regular text file up to 64 KiB")
+        artifacts.append({"name": path.name, "content": path.read_text(encoding="utf-8")})
+    if sum(len(item["content"].encode("utf-8")) for item in artifacts) > 128 * 1024:
+        raise ValueError("Ground truth exceeds the 128 KiB analysis limit")
+    return artifacts
+
+
+def _analyze_host(runtime, run_id, payload, sources, progress, *, timeout, engine_path=None, model_override=None):
+    """Keep private references on the host during artifact-development analysis."""
+    model = dict(runtime.get("judge", {}).get("model") or runtime["model"])
+    model.update({key: value for key, value in (model_override or {}).items() if value is not None})
+    required = ("provider", "name", "url", "ssl_verify")
+    if any(key not in model for key in required):
+        raise ValueError("The frozen analysis model configuration is incomplete")
+    payload["model"] = {key: model[key] for key in required}
+    payload["model"]["api_key_env"] = model.get("api_key_env", "")
+    root = Path(engine_path or Path(__file__).resolve().parents[2] / "cyber-agent-flow").expanduser().resolve()
+    python = next((candidate for candidate in (root / "venv/bin/python", root / ".venv/bin/python")
+                   if candidate.is_file()), None)
+    if python is None or not (root / "post_run_analysis.py").is_file():
+        raise ValueError("Choose an updated host CAF checkout for private analysis")
+    progress(2, "Preparing host-only development analysis")
+    with tempfile.TemporaryDirectory(prefix="caf-private-analysis-") as temporary:
+        source, output = Path(temporary) / "input.json", Path(temporary) / "output.json"
+        private_file(source, json.dumps(payload, ensure_ascii=False).encode())
+        command = [str(python), "-B", "-c", Path(__file__).with_name("guest_post_analysis.py").read_text(),
+                   str(source), str(output), "--brief-only"]
+        progress(3, "Comparing saved execution with private references on the host")
+        try:
+            result = subprocess.run(command, cwd=root, capture_output=True, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            raise SampleRequestError("Host private analysis exceeded its configured time limit") from None
+        if result.returncode:
+            raise SampleRequestError("Host private analysis failed; inspect the host model configuration")
+        analysis = json.loads(output.read_text())
+    if not isinstance(analysis, dict) or analysis.get("version") != 1 or "helper" in analysis:
+        raise SampleRequestError("CAF returned an invalid private development analysis")
+    analysis["evidence"] = sources
+    analysis["source_run_id"] = run_id
+    analysis["created_at"] = datetime.now(timezone.utc).isoformat()
+    return analysis
+
+
+def analyze_local(run, timeout=3600, *, include_ground_truth=False, ground_truth_files=(), analysis_engine=None,
+                  analysis_model=None):
     """Analyze a trusted local Fusion run and publish its briefs together."""
     import tempfile
     import yaml
@@ -219,7 +283,14 @@ def analyze_local(run, timeout=3600):
         if destination.exists():
             raise FileExistsError(f"Analysis already saved at {destination}")
         payload, sources = collect_participant_evidence(run)
-        result = _analyze_guest(runtime, run.name, payload, sources, lambda _, msg: print(msg, flush=True), timeout=timeout, draft_path=run / "post-run-draft.md")
+        if include_ground_truth or ground_truth_files:
+            payload["ground_truth_artifacts"] = _development_references(run, ground_truth_files)
+            result = _analyze_host(runtime, run.name, payload, sources,
+                lambda _, msg: print(msg, flush=True), timeout=timeout,
+                engine_path=analysis_engine, model_override=analysis_model)
+        else:
+            result = _analyze_guest(runtime, run.name, payload, sources,
+                lambda _, msg: print(msg, flush=True), timeout=timeout, draft_path=run / "post-run-draft.md")
         with tempfile.TemporaryDirectory(dir=run) as temporary:
             staging = Path(temporary) / "post-run"
             private_file(staging / "analysis.json", json.dumps(result, indent=2).encode())

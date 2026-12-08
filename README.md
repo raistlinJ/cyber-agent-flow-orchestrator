@@ -311,14 +311,17 @@ guidance with authored local guidance in the saved host inputs. The baseline sta
 condition comparison; it is not repeated for each trial. Changing the artifacts
 requires a new workflow output directory.
 
-Browser scenario runs also support a post-execution adaptation loop. From a
-finished run's Results window, **Analyze, generate helper & rerun** invokes CAF's
-headless analyst on participant-visible transcript/tool evidence, generates a
-safe Markdown guidance helper, and queues a derived paired comparison using the
-same frozen scenario, tasks, tools, model and budgets. The source run remains
-unchanged and the derived journal records its lineage. This is a development
-rerun learned from prior evidence; validate the helper on held-out scenarios
-before claiming general improvement. It does not publish executable MCP tools.
+Browser scenario runs support two post-execution paths. For a completed,
+verified single-task `flags_found` run, **Analysis & artifacts** in Results
+prepares a live artifact study. CAF analyzes the source evidence, proposes
+configurable counts of playbooks, tools,
+skills and advisory LoRA suggestions, validates them, and lets the user choose
+which artifacts to enable. **Run experiment** queues one selected-artifact rerun
+and compares it with the frozen source baseline. The separate
+**Analyze, generate helper & rerun** quick action creates one Markdown helper
+and immediately queues a derived paired comparison. Both paths keep the source
+run unchanged. Review generated guidance before reuse, and validate on held-out
+scenarios before claiming general improvement.
 
 Each generated Markdown helper is also saved automatically in the signed-in
 user's private **Evaluation → Helpers** library. A new experiment can preview it,
@@ -740,7 +743,8 @@ Catalog-backed tasks also carry structured teammate coaching. Live progress
 shows the monitor's cited observation separately from the authored
 interpretation, next action, and success signal, together with the hint tier and
 source. Up to twelve ordered entries can be released for the current challenge;
-the facilitator walkthrough and answer remain a separately gated solution.
+the procedural walkthrough remains a separately gated solution; private answer
+checks and verifier values are withheld from CAF.
 
 
 While an experiment runs, open **Progress → step 9 → Cyber-agent-flow transcript**
