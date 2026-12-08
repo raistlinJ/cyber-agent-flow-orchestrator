@@ -42,14 +42,14 @@ def status(output, *, include_transcript=False):
     browser_experiment = bool(data.get('sample_id') or data.get('scenario_experiment'))
     state = data['status']
     coordinator_active = reporting.active(root / '.workflow.lock')
-    if browser_experiment and not coordinator_active and state in ('preparing', 'evaluating'):
+    if not coordinator_active and state in ('running', 'preparing', 'evaluating'):
         # The worker may have finished since the journal read, or be handing
         # off from snapshot verification to the workflow coordinator.
         root, data = journal(output)
         state = data['status']
         coordinator_active = reporting.active(root / '.workflow.lock')
-        if not coordinator_active and state in ('preparing', 'evaluating'):
-            handoff = (state == 'preparing' and data.get('phase') == 'verifying'
+        if not coordinator_active and state in ('running', 'preparing', 'evaluating'):
+            handoff = (browser_experiment and state == 'preparing' and data.get('phase') == 'verifying'
                        and (datetime.now(timezone.utc) - datetime.fromisoformat(
                            data.get('updated_at') or data.get('created_at') or '1970-01-01T00:00:00+00:00')).total_seconds() < 15)
             state = 'queued' if handoff else 'interrupted'
@@ -84,10 +84,12 @@ def status(output, *, include_transcript=False):
                 stage['events'] = (stage['events'] + [event for event in sample_progress['events'] if event.get('kind') in ('trial', 'hint')])[-60:]
     from .trial_transcript import read_file
     judge_preflight = read_file(root, root/'judge-preflight-events.jsonl', coordinator_active and data.get('progress_steps',{}).get('preflight',{}).get('status')=='running') if include_transcript else None
+    stale_message = ('The coordinator stopped before recording a final status. Saved output is preserved; resume or recover this run.'
+                     if state == 'interrupted' and data['status'] in ('running', 'preparing', 'evaluating') else None)
     return {'judge_preflight_transcript':judge_preflight, 'output': str(root), 'workflow_id': data['workflow']['id'],
             'workflow_hash': data['workflow_hash'], 'recorded_status': state,
             'coordinator_active': coordinator_active,
-            'sample_id': data.get('sample_id'), 'scenario_experiment': data.get('scenario_experiment'), 'message': 'Stop requested; finishing the current stage or trial and collecting results' if stopping else data.get('message'),
+            'sample_id': data.get('sample_id'), 'scenario_experiment': data.get('scenario_experiment'), 'message': 'Stop requested; finishing the current stage or trial and collecting results' if stopping else stale_message or data.get('message'),
             'post_execution': data.get('post_execution'),
             'sample_progress': sample_progress,
             'trial_failures': failures, 'failure_diagnostics': diagnostics,

@@ -193,3 +193,18 @@ def test_snapshot_handoff_remains_pollable_then_expires(lab, monkeypatch):
     record['updated_at']=(datetime.now(timezone.utc)-timedelta(seconds=20)).isoformat()
     ev.write_json(output/'workflow.json',record)
     assert service.status(output)['recorded_status']=='interrupted'
+
+
+@pytest.mark.parametrize('state', ['running', 'evaluating'])
+def test_abandoned_cli_evaluation_is_not_reported_as_active(lab, state):
+    config, output, agent, _ = lab
+    service.run(config, output, agent=agent, progress=None)
+    record = ev.read_json(output / 'workflow.json')
+    record.update(status=state)
+    ev.write_json(output / 'workflow.json', record)
+    row = service.list_runs(output.parent)[0]
+    assert row['recorded_status'] == 'interrupted'
+    assert row['coordinator_active'] is False
+    assert 'Saved output is preserved' in row['message']
+    with ev.lease(output / '.workflow.lock'):
+        assert service.status(output)['recorded_status'] == state
