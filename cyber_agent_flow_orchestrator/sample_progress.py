@@ -25,6 +25,8 @@ def build(root, journal, report, state, coordinator, *, include_transcript=False
     item = CATALOG.get(journal.get('sample_id'), {})
     if journal.get('scenario_experiment'):
         item = dict(journal.get('runtime', {}).get('execution', {}), name=journal['scenario_experiment']['scenario'])
+    elif not item:
+        item = dict(journal.get('runtime', {}).get('execution', {}), name=journal.get('workflow', {}).get('id', 'CLI experiment'))
     active = coordinator or state in ('queued', 'stopping')
     rows = report.get('attempts', []) if report else []
     planned = report['planned_trials'] if report else item.get('trials', 0)

@@ -61,8 +61,8 @@ def status(output, *, include_transcript=False):
     evaluation_status, sample_progress = None, None
     failures, diagnostics = [], []
     if (evaluation / 'manifest.json').is_file():
-        evaluation_status = reporting.results(evaluation) if browser_experiment else reporting.status(evaluation)
-    if browser_experiment:
+        evaluation_status = reporting.results(evaluation) if browser_experiment or include_transcript else reporting.status(evaluation)
+    if browser_experiment or include_transcript and evaluation_status:
         from .sample_progress import build
         sample_progress = build(root, data, evaluation_status, state, coordinator_active, include_transcript=include_transcript)
         if evaluation_status:

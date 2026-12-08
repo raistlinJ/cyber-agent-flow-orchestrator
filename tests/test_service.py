@@ -33,6 +33,29 @@ def test_manage_run_from_service_and_cli(lab, tmp_path, capsys):
     assert len(agent.calls) == calls  # Inspection and export never contact guests.
 
 
+def test_cli_progress_reads_saved_participant_and_judge_transcripts(lab):
+    config, output, agent, _ = lab
+    service.run(config, output, agent=agent)
+    attempt = next((output / 'evaluation/trials').glob('*/attempt-*'))
+    events = attempt / 'guest-output/events.jsonl'
+    events.parent.mkdir(parents=True, exist_ok=True)
+    with events.open('a') as stream:
+        stream.write(json.dumps({'type': 'response', 'text': 'CLI participant event'}) + '\n')
+    with (attempt / 'judge-events.jsonl').open('a') as stream:
+        stream.write(json.dumps({'type': 'response', 'text': 'CLI judge event'}) + '\n')
+
+    assert service.status(output)['sample_progress'] is None
+    detail = service.status(output, include_transcript=True)
+    progress = detail['sample_progress']
+    assert progress['name'] == 'fixture'
+    assert len(progress['trials']) == 2
+    trial = next(row for row in progress['trials'] if row['attempt'] == 1 and row['trial_id'] == attempt.parent.name)
+    assert 'CLI participant event' in json.dumps(trial['transcript'])
+    assert 'CLI judge event' in json.dumps(trial['judge_transcript'])
+    evaluate = next(stage for stage in detail['workflow_progress']['steps'] if stage['id'] == 'evaluate')
+    assert len(evaluate['trials']) == 2
+
+
 def test_status_pre_evaluation_and_export_error_do_not_create_evaluation_directory(lab, tmp_path):
     config, output, agent, _ = lab
     agent.fail = True
