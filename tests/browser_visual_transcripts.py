@@ -94,6 +94,16 @@ def main():
             page.locator('#refresh-run').click()
             expect(prompt).to_have_attribute('open','')
             expect(response).to_have_attribute('open','')
+            model_filter=page.locator('#visual-caf-model')
+            expect(model_filter).to_contain_text('(42)')
+            model_filter.click()
+            expect(model_filter).to_have_attribute('aria-pressed','true')
+            expect(page.locator('#visual-caf-events article')).to_have_count(42)
+            page.locator('#refresh-run').click()
+            expect(model_filter).to_have_attribute('aria-pressed','true')
+            expect(prompt).to_have_attribute('open','')
+            model_filter.click()
+            expect(model_filter).to_have_attribute('aria-pressed','false')
             assert page.evaluate("transcriptReadableText(JSON.stringify({name:'execute_command',args:{command:'curl http://10.0.0.3/'},result:{stdout:'Observed token',exit_code:0}}))")== 'Name: execute_command\n\nArgs:\n  Command: curl http://10.0.0.3/\n\nResult:\n  Stdout: Observed token\n  \n  Exit code: 0'
             assert page.evaluate("transcriptReadableText('{incomplete')")=='{incomplete'
             expect(page.locator('#visual-caf-badge')).to_have_text('Active')

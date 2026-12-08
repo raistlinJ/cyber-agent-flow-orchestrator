@@ -327,6 +327,11 @@ function renderTrialFailures(run,target,providedDiagnostics){
 const visualTranscriptViews=new Map(),visualTranscriptPanels={caf:null,judge:null};
 function visualTranscriptView(kind){const panel=visualTranscriptPanels[kind];return panel?visualTranscriptViews.get(panel.scope):null;}
 function initVisualTranscripts(){
+ $('visual-caf-model').addEventListener('click',()=>{
+  const panel=visualTranscriptPanels.caf,state=visualTranscriptView('caf');if(!panel||!state)return;
+  state.modelOnly=!state.modelOnly;state.follow=true;state.top=0;state.fingerprint=null;
+  renderVisualTranscripts(panel.run,panel.graphTrial);
+ });
  for(const kind of ['caf','judge']){
   const output=$('visual-'+kind+'-transcript'),follow=$('visual-'+kind+'-follow');
   output.addEventListener('scroll',()=>{if(!output.clientHeight)return;const state=visualTranscriptView(kind);if(!state)return;if(state.programmaticTop!=null&&Math.abs(output.scrollTop-state.programmaticTop)<1){state.programmaticTop=null;return;}state.programmaticTop=null;state.top=output.scrollTop;state.follow=output.scrollHeight-output.clientHeight-output.scrollTop<40;follow.checked=state.follow;});
@@ -336,7 +341,7 @@ function initVisualTranscripts(){
  }
 }
 function resetVisualTranscripts(){
- $('visual-speaker-status').textContent='';visualTranscriptViews.clear();for(const kind of ['caf','judge']){visualTranscriptPanels[kind]=null;const card=$('visual-'+kind+'-panel');card.classList.remove('is-active','is-paused');card.setAttribute('aria-busy','false');$('visual-'+kind+'-badge').textContent='Waiting';$('visual-'+kind+'-context').textContent='No trial selected';$('visual-'+kind+'-updated').textContent='';$('visual-'+kind+'-events').replaceChildren();$('visual-'+kind+'-info').textContent='Waiting for transcript output.';$('visual-'+kind+'-info').hidden=false;$('visual-'+kind+'-follow').checked=true;}
+ $('visual-speaker-status').textContent='';visualTranscriptViews.clear();$('visual-caf-model').setAttribute('aria-pressed','false');for(const kind of ['caf','judge']){visualTranscriptPanels[kind]=null;const card=$('visual-'+kind+'-panel');card.classList.remove('is-active','is-paused');card.setAttribute('aria-busy','false');$('visual-'+kind+'-badge').textContent='Waiting';$('visual-'+kind+'-context').textContent='No trial selected';$('visual-'+kind+'-updated').textContent='';$('visual-'+kind+'-events').replaceChildren();$('visual-'+kind+'-info').textContent='Waiting for transcript output.';$('visual-'+kind+'-info').hidden=false;$('visual-'+kind+'-follow').checked=true;}
 }
 function renderVisualTranscripts(run,graphTrial){
  const trials=run.sample_progress?.trials||[],current=run.sample_progress?.current_trial;
@@ -345,12 +350,14 @@ function renderVisualTranscripts(run,graphTrial){
  for(const kind of ['caf','judge']){
   const transcript=kind==='judge'&&preflight?run.judge_preflight_transcript:row?.[kind==='judge'?'judge_transcript':'transcript'];
   const scope=[run.output,trialScope,kind].join('|'),previous=visualTranscriptPanels[kind];
-  let state=visualTranscriptViews.get(scope);if(!state){state={follow:true,top:0,visible:false,programmaticTop:null};visualTranscriptViews.set(scope,state);if(visualTranscriptViews.size>60)visualTranscriptViews.delete(visualTranscriptViews.keys().next().value);}
+  let state=visualTranscriptViews.get(scope);if(!state){state={follow:true,top:0,visible:false,programmaticTop:null,modelOnly:false};visualTranscriptViews.set(scope,state);if(visualTranscriptViews.size>60)visualTranscriptViews.delete(visualTranscriptViews.keys().next().value);}
   visualTranscriptPanels[kind]={scope,run,row,graphTrial,transcript,preflight:kind==='judge'&&preflight};
   const context=kind==='judge'&&preflight?'Test LLM Judge · startup check':row?row.trial_id+' · '+(row.condition_id||row.task_id||'')+' · attempt '+row.attempt:graphTrial?.trial_id?graphTrial.trial_id+' · attempt '+graphTrial.attempt:'Waiting for trials to start';
   if($('visual-'+kind+'-context').textContent!==context)$('visual-'+kind+'-context').textContent=context;
   const updated=transcript?.updated_at,date=updated?new Date(updated):null;$('visual-'+kind+'-updated').textContent=date&&Number.isFinite(date.getTime())?'Last received '+date.toLocaleTimeString():'';$('visual-'+kind+'-panel').querySelector('.visual-transcript-heading').title=context+($('visual-'+kind+'-updated').textContent?' · '+$('visual-'+kind+'-updated').textContent:'');
-  const events=(transcript?.events||[]).slice(-80),info=[transcript?.warning,transcript?.truncated?'Showing recent events; full output is in the run bundle.':'',preflight&&kind==='judge'?'Synthetic startup check; this is not an experiment verdict.':'',!events.length?(graphTrial?.trial_id&&!row?'Transcript unavailable for this selected attempt.':transcript?'Waiting for transcript events…':'No transcript output collected yet.'):''].filter(Boolean).join(' ');
+  const allEvents=(transcript?.events||[]).slice(-80),events=kind==='caf'&&state.modelOnly?allEvents.filter(event=>['prompt','response','reasoning'].includes(event.type)):allEvents;
+  if(kind==='caf'){$('visual-caf-model').setAttribute('aria-pressed',String(state.modelOnly));$('visual-caf-model').textContent='Prompts / responses ('+allEvents.filter(event=>['prompt','response','reasoning'].includes(event.type)).length+')';}
+  const info=[transcript?.warning,transcript?.truncated?'Showing selected recent events; full output is in the run bundle.':'',kind==='caf'&&state.modelOnly?'Showing saved model exchanges. Select this button again for all events.':'',preflight&&kind==='judge'?'Synthetic startup check; this is not an experiment verdict.':'',!events.length?(kind==='caf'&&state.modelOnly?'No saved prompts or responses in this transcript window.':graphTrial?.trial_id&&!row?'Transcript unavailable for this selected attempt.':transcript?'Waiting for transcript events…':'No transcript output collected yet.'):''].filter(Boolean).join(' ');
   const fingerprint=JSON.stringify([events,info]);
   if(previous?.scope===scope&&state.fingerprint===fingerprint){const output=$('visual-'+kind+'-transcript');if(!output.clientHeight)state.visible=false;else if(!state.visible||state.follow)restoreVisualTranscriptPosition(kind,state);continue;}
   const holder=$('visual-'+kind+'-events');
