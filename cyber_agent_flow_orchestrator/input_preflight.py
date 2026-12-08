@@ -131,7 +131,7 @@ def run(workflow):
     if engine is not None:
         check('participant-model','Participant model, guest credentials and connectivity',lambda:remote.call(participant,'input_check',role='participant',
             user=runtime['backend']['user'],engine=runtime['engine'],model=runtime['model'],tool_timeout=runtime['execution'].get('tool_timeout',60),tools=any(c['tools'] for c in runtime['conditions']),
-            environment_file=runtime['backend'].get('environment_file'),timeout=75))
+            environment_file=runtime['backend'].get('environment_file'),timeout=255))
     sf = cfg.get('scenarioforge',{})
     if sf and runtime['backend'].get('app_vmid'):
         info = check('scenarioforge','ScenarioForge application and configuration',lambda:remote.call(runtime['backend']['app_vmid'],'input_check',role='scenarioforge',

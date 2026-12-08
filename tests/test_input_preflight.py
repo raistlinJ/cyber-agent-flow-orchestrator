@@ -99,7 +99,7 @@ def test_participant_synthetic_probe_exercises_generation_and_tools(monkeypatch,
     result=guest.check_model({'provider':provider,'url':'http://model.invalid/v1','name':'configured'},'private-test-key',tools=True)
     body=json.loads(calls[0].data)
     assert body['model']=='configured' and body['tools']
-    assert (body['options']['num_predict'] if provider=='ollama_direct' else body['max_tokens']) == 1024
+    assert (body['options']['num_predict'] if provider=='ollama_direct' else body['max_tokens']) == 4096
     assert 'Synthetic' in body['messages'][0]['content']
     assert 'private-test-key' not in json.dumps(result)
 

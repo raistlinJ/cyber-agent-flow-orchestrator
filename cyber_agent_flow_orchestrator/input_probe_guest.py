@@ -14,7 +14,7 @@ import urllib.request
 
 
 # Reasoning-capable models need room to reach the short final probe response.
-PROBE_MAX_TOKENS = 1024
+PROBE_MAX_TOKENS = 4096
 
 
 def env_values(text):
@@ -44,7 +44,7 @@ def access(path, user, writable=False, executable=False):
             raise ValueError('Guest account '+user+' cannot enter directory '+str(path))
 
 
-def check_model(model, key, timeout=60, tools=False):
+def check_model(model, key, timeout=240, tools=False):
     provider, base = model['provider'], model['url'].rstrip('/')
     parsed = urllib.parse.urlsplit(base)
     if parsed.scheme not in ('http', 'https') or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
