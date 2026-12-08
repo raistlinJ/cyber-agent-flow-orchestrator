@@ -325,9 +325,10 @@ function iconAction(label,icon,disabled,callback){const button=el('button',null,
 function renderExperiments(data){
  const runs=el('tbody');$('no-runs').hidden=Boolean(data.runs.length);
  const active=data.runs.some(runActive),items=data.samples?.items||[];
- for(const run of [...data.runs].sort((a,b)=>(b.sample_progress?.started_at||'').localeCompare(a.sample_progress?.started_at||''))){
+ for(const run of [...data.runs].sort((a,b)=>Number(runActive(b))-Number(runActive(a))||(b.sample_progress?.started_at||'').localeCompare(a.sample_progress?.started_at||''))){
   const id=run.output?.split('/').pop()||run.workflow_id||'',sample=items.find(s=>s.id===run.sample_id),live=runActive(run),ready=run.recorded_status==='ready',p=run.sample_progress,summary=run.evaluation?.summary;
   const row=el('tr');row.dataset.runId=id;row.dataset.displayKey=id;const selection=el('td',null,'experiment-selection-cell'),checkbox=el('input');checkbox.type='checkbox';checkbox.className='experiment-selector';checkbox.dataset.runId=id;checkbox.setAttribute('aria-label','Select experiment '+id);checkbox.addEventListener('change',()=>{checkbox.checked?selectedExperiments.add(id):selectedExperiments.delete(id);syncExperimentSelection();});selection.append(checkbox);const title=el('td');title.append(el('strong',sample?.name||run.scenario_experiment?.scenario||run.workflow_id||id),el('div',id,'small'));
+  if(!sample&&!run.scenario_experiment)title.append(el('div','CLI run · manage from terminal','small'));
   if(run.saved_settings){const settings=run.saved_settings;title.append(el('div',`VM ${settings.participant_vmid} · ${settings.provider} / ${settings.model}`,'small'));}
   const state=el('td');state.append(badge(run.recorded_status||'unavailable',run.recorded_status==='completed'?'good':['failed','cancelled','interrupted','completed_with_errors'].includes(run.recorded_status)?'warn':''));if(run.message)state.append(el('div',run.message,'small'));
   if(run.trial_failures?.length)state.append(el('div',`${run.trial_failures.length} trial error(s) · Open Progress or Results for details`,'error'));
@@ -335,8 +336,9 @@ function renderExperiments(data){
   actions.append(iconAction(run.scenario_experiment?(ready?'Deploy and run':'Deploy and run again'):(ready?'Run experiment':'Run again'),'▶',!data.owner||!(sample||run.scenario_experiment)||!(run.saved_settings?.participant_vmid||data.samples.participant_vmid)||active||sampleStarting,()=>experimentAction('run',id)));
   actions.append(iconAction(run.scenario_experiment?'Stop after current stage or trial':'Stop after current trial','■',!data.owner||!(run.sample_id||run.scenario_experiment)||!live||run.recorded_status==='stopping',()=>experimentAction('stop',id)));
   actions.append(iconAction('View results','▤',!data.owner||ready,()=>showResults(id)));
-  actions.append(iconAction('Open progress','◴',!p||ready,()=>openProgress(id)));
-  row.append(selection,title,state,el('td',p?`${p.finished_trials} / ${p.planned_trials}`:run.evaluation?`${summary.trials_observed} / ${run.evaluation.planned_trials}`:'—'),el('td',p?.verified_successes??summary?.verified_successes??'—'),actions);runs.append(row);
+  actions.append(iconAction('Open progress','◴',ready||!(p||run.workflow_progress),()=>openProgress(id)));
+  const finished=(summary?.trials_observed||0)-(summary?.status_counts?.running||0);
+  row.append(selection,title,state,el('td',p?`${p.finished_trials} / ${p.planned_trials}`:run.evaluation?`${finished} / ${run.evaluation.planned_trials}`:'—'),el('td',p?.verified_successes??summary?.verified_successes??'—'),actions);runs.append(row);
  }
  updateDisplayList($('runs'),runs);syncExperimentSelection();
 }
