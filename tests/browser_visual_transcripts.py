@@ -104,8 +104,18 @@ def main():
             expect(prompt).to_have_attribute('open','')
             model_filter.click()
             expect(model_filter).to_have_attribute('aria-pressed','false')
+            judge_filter=page.locator('#visual-judge-model')
+            expect(judge_filter).to_contain_text('(40)')
+            judge_filter.click()
+            expect(judge_filter).to_have_attribute('aria-pressed','true')
+            expect(page.locator('#visual-judge-events article')).to_have_count(40)
+            page.locator('#refresh-run').click()
+            expect(judge_filter).to_have_attribute('aria-pressed','true')
+            judge_filter.click()
             assert page.evaluate("transcriptReadableText(JSON.stringify({name:'execute_command',args:{command:'curl http://10.0.0.3/'},result:{stdout:'Observed token',exit_code:0}}))")== 'Name: execute_command\n\nArgs:\n  Command: curl http://10.0.0.3/\n\nResult:\n  Stdout: Observed token\n  \n  Exit code: 0'
             assert page.evaluate("transcriptReadableText('{incomplete')")=='{incomplete'
+            assert page.evaluate("transcriptReadableText('[]')")=='[]'
+            assert page.evaluate("transcriptReadableText('{}')")=='{}'
             expect(page.locator('#visual-caf-badge')).to_have_text('Active')
             expect(page.locator('#visual-judge-badge')).to_have_text('Waiting') # Both legacy live flags are true; only CAF is working.
             assert caf.bounding_box()['x']<judge.bounding_box()['x']

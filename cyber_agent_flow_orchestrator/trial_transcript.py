@@ -7,6 +7,7 @@ from .diagnostics import clean
 TAIL_BYTES = 2 * 1024 * 1024
 HEAD_BYTES = 64 * 1024
 MAX_EVENTS = 80
+MAX_JUDGE_AUDIT_BYTES = 512 * 1024
 PRIORITY_EVENTS = frozenset(('prompt', 'response', 'reasoning'))
 MAX_PRIORITY_EVENTS = 40
 
@@ -40,6 +41,10 @@ def build(evaluation, row, active, *, judge=False):
             final = reporting.within(evaluation, attempt / 'guest-output/events.jsonl')
             paths = [final if final.is_file() else attempt / 'live-events.jsonl']
         for path in paths:
+            if judge:
+                prompt = read_judge_prompt(evaluation, path.with_name('judge.json'))
+                if prompt:
+                    result['events'].append(prompt)
             part = read_file(evaluation, path, result['live'])
             result['bytes'] += part['bytes']
             result['truncated'] |= part['truncated']
@@ -53,6 +58,32 @@ def build(evaluation, row, active, *, judge=False):
     except (OSError, ValueError, KeyError):
         result['warning'] = 'Transcript unavailable; retry or inspect the run bundle.'
     return result
+
+
+def read_judge_prompt(root, path):
+    """Expose the saved judge input without loading unbounded audit content."""
+    try:
+        path = reporting.within(root, path)
+        if not path.is_file() or path.stat().st_size > MAX_JUDGE_AUDIT_BYTES:
+            return None
+        audit = json.loads(path.read_text())
+        messages = audit.get('messages', [])
+        if not isinstance(messages, list):
+            return None
+        parts = []
+        for message in messages[:2]:
+            if not isinstance(message, dict) or message.get('role') not in ('system', 'user'):
+                continue
+            content = message.get('content')
+            if isinstance(content, str):
+                parts.append(message['role'].title() + ':\n' + content)
+        if not parts:
+            return None
+        text = json.dumps({'text': '\n\n'.join(parts)}, ensure_ascii=False)
+        return {'type': 'prompt', 'elapsed_seconds': None,
+                'text': clean(text, 8000), 'truncated': len(text) > 8000}
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
 
 
 def read_file(root, path, active):

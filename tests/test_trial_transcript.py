@@ -50,6 +50,24 @@ def test_judge_stream_includes_progress_reviews_and_final_review(tmp_path):
     assert 'Final verdict' in result['events'][1]['text']
 
 
+def test_judge_transcript_includes_saved_prompt_from_audit(tmp_path):
+    attempt = tmp_path / 'trials/attempt'
+    progress = attempt / 'progress-checks/turn-0001'
+    progress.mkdir(parents=True)
+    (progress / 'judge-events.jsonl').write_text(json.dumps({'type': 'response', 'text': 'Review result'}) + '\n')
+    (progress / 'judge.json').write_text(json.dumps({'messages': [
+        {'role': 'system', 'content': 'Review only observed evidence'},
+        {'role': 'user', 'content': 'Check the three challenges'},
+        {'role': 'assistant', 'content': 'This is output, not prompt'},
+    ]}))
+    row = {'attempt_path': 'trials/attempt', 'status': 'running'}
+    result = trial_transcript.build(tmp_path, row, True, judge=True)
+    assert [event['type'] for event in result['events']] == ['prompt', 'response']
+    assert 'Review only observed evidence' in result['events'][0]['text']
+    assert 'Check the three challenges' in result['events'][0]['text']
+    assert 'This is output' not in result['events'][0]['text']
+
+
 def test_model_exchange_survives_repeated_tool_status_updates(tmp_path):
     attempt = tmp_path / 'attempt'
     attempt.mkdir()

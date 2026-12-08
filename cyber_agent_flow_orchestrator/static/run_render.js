@@ -7,13 +7,13 @@ function transcriptReadableText(value,depth=0){
   return value;
  }
  if(value===null)return 'None';
- if(Array.isArray(value))return value.length?value.map(item=>'- '+transcriptReadableText(item,depth+1).replaceAll('\n','\n  ')).join('\n'):'None';
- if(typeof value==='object')return Object.entries(value).map(([key,item])=>{
+ if(Array.isArray(value))return value.length?value.map(item=>'- '+transcriptReadableText(item,depth+1).replaceAll('\n','\n  ')).join('\n'):'[]';
+ if(typeof value==='object')return Object.entries(value).length?Object.entries(value).map(([key,item])=>{
   const text=transcriptReadableText(item,depth+1);
   if(['text','message','content','reasoning','reasoning_content'].includes(key))return text;
   const label=key.replace(/^_+/,'').replace(/([a-z])([A-Z])/g,'$1 $2').replaceAll('_',' '),title=label.charAt(0).toUpperCase()+label.slice(1);
   return title+((item!==null&&typeof item==='object'||text.includes('\n'))?':\n'+text.replace(/^/gm,'  '):': '+text);
- }).join('\n\n');
+ }).join('\n\n'):'{}';
  return value===true?'Yes':value===false?'No':String(value??'');
 }
 function renderTranscriptText(target,event){
@@ -327,12 +327,12 @@ function renderTrialFailures(run,target,providedDiagnostics){
 const visualTranscriptViews=new Map(),visualTranscriptPanels={caf:null,judge:null};
 function visualTranscriptView(kind){const panel=visualTranscriptPanels[kind];return panel?visualTranscriptViews.get(panel.scope):null;}
 function initVisualTranscripts(){
- $('visual-caf-model').addEventListener('click',()=>{
-  const panel=visualTranscriptPanels.caf,state=visualTranscriptView('caf');if(!panel||!state)return;
-  state.modelOnly=!state.modelOnly;state.follow=true;state.top=0;state.fingerprint=null;
-  renderVisualTranscripts(panel.run,panel.graphTrial);
- });
  for(const kind of ['caf','judge']){
+  $('visual-'+kind+'-model').addEventListener('click',()=>{
+   const panel=visualTranscriptPanels[kind],state=visualTranscriptView(kind);if(!panel||!state)return;
+   state.modelOnly=!state.modelOnly;state.follow=true;state.top=0;state.fingerprint=null;
+   renderVisualTranscripts(panel.run,panel.graphTrial);
+  });
   const output=$('visual-'+kind+'-transcript'),follow=$('visual-'+kind+'-follow');
   output.addEventListener('scroll',()=>{if(!output.clientHeight)return;const state=visualTranscriptView(kind);if(!state)return;if(state.programmaticTop!=null&&Math.abs(output.scrollTop-state.programmaticTop)<1){state.programmaticTop=null;return;}state.programmaticTop=null;state.top=output.scrollTop;state.follow=output.scrollHeight-output.clientHeight-output.scrollTop<40;follow.checked=state.follow;});
   const pause=()=>{const state=visualTranscriptView(kind);if(state){state.follow=false;follow.checked=false;}};output.addEventListener('wheel',event=>{if(event.deltaY<0)pause();},{passive:true});output.addEventListener('keydown',event=>{if(['Home','PageUp','ArrowUp'].includes(event.key)||event.key===' '&&event.shiftKey)pause();});
@@ -341,7 +341,7 @@ function initVisualTranscripts(){
  }
 }
 function resetVisualTranscripts(){
- $('visual-speaker-status').textContent='';visualTranscriptViews.clear();$('visual-caf-model').setAttribute('aria-pressed','false');for(const kind of ['caf','judge']){visualTranscriptPanels[kind]=null;const card=$('visual-'+kind+'-panel');card.classList.remove('is-active','is-paused');card.setAttribute('aria-busy','false');$('visual-'+kind+'-badge').textContent='Waiting';$('visual-'+kind+'-context').textContent='No trial selected';$('visual-'+kind+'-updated').textContent='';$('visual-'+kind+'-events').replaceChildren();$('visual-'+kind+'-info').textContent='Waiting for transcript output.';$('visual-'+kind+'-info').hidden=false;$('visual-'+kind+'-follow').checked=true;}
+ $('visual-speaker-status').textContent='';visualTranscriptViews.clear();for(const kind of ['caf','judge']){$('visual-'+kind+'-model').setAttribute('aria-pressed','false');visualTranscriptPanels[kind]=null;const card=$('visual-'+kind+'-panel');card.classList.remove('is-active','is-paused');card.setAttribute('aria-busy','false');$('visual-'+kind+'-badge').textContent='Waiting';$('visual-'+kind+'-context').textContent='No trial selected';$('visual-'+kind+'-updated').textContent='';$('visual-'+kind+'-events').replaceChildren();$('visual-'+kind+'-info').textContent='Waiting for transcript output.';$('visual-'+kind+'-info').hidden=false;$('visual-'+kind+'-follow').checked=true;}
 }
 function renderVisualTranscripts(run,graphTrial){
  const trials=run.sample_progress?.trials||[],current=run.sample_progress?.current_trial;
@@ -355,9 +355,9 @@ function renderVisualTranscripts(run,graphTrial){
   const context=kind==='judge'&&preflight?'Test LLM Judge · startup check':row?row.trial_id+' · '+(row.condition_id||row.task_id||'')+' · attempt '+row.attempt:graphTrial?.trial_id?graphTrial.trial_id+' · attempt '+graphTrial.attempt:'Waiting for trials to start';
   if($('visual-'+kind+'-context').textContent!==context)$('visual-'+kind+'-context').textContent=context;
   const updated=transcript?.updated_at,date=updated?new Date(updated):null;$('visual-'+kind+'-updated').textContent=date&&Number.isFinite(date.getTime())?'Last received '+date.toLocaleTimeString():'';$('visual-'+kind+'-panel').querySelector('.visual-transcript-heading').title=context+($('visual-'+kind+'-updated').textContent?' · '+$('visual-'+kind+'-updated').textContent:'');
-  const allEvents=(transcript?.events||[]).slice(-80),events=kind==='caf'&&state.modelOnly?allEvents.filter(event=>['prompt','response','reasoning'].includes(event.type)):allEvents;
-  if(kind==='caf'){$('visual-caf-model').setAttribute('aria-pressed',String(state.modelOnly));$('visual-caf-model').textContent='Prompts / responses ('+allEvents.filter(event=>['prompt','response','reasoning'].includes(event.type)).length+')';}
-  const info=[transcript?.warning,transcript?.truncated?'Showing selected recent events; full output is in the run bundle.':'',kind==='caf'&&state.modelOnly?'Showing saved model exchanges. Select this button again for all events.':'',preflight&&kind==='judge'?'Synthetic startup check; this is not an experiment verdict.':'',!events.length?(kind==='caf'&&state.modelOnly?'No saved prompts or responses in this transcript window.':graphTrial?.trial_id&&!row?'Transcript unavailable for this selected attempt.':transcript?'Waiting for transcript events…':'No transcript output collected yet.'):''].filter(Boolean).join(' ');
+  const allEvents=(transcript?.events||[]).slice(-80),modelEvents=allEvents.filter(event=>['prompt','response','reasoning'].includes(event.type)),events=state.modelOnly?modelEvents:allEvents;
+  $('visual-'+kind+'-model').setAttribute('aria-pressed',String(state.modelOnly));$('visual-'+kind+'-model').textContent=(kind==='caf'?'Prompts / responses':'Model output')+' ('+modelEvents.length+')';
+  const info=[transcript?.warning,transcript?.truncated?'Showing selected recent events; full output is in the run bundle.':'',state.modelOnly?'Showing saved model output. Select this button again for all events.':'',preflight&&kind==='judge'?'Synthetic startup check; this is not an experiment verdict.':'',!events.length?(state.modelOnly?'No saved model output in this transcript window.':graphTrial?.trial_id&&!row?'Transcript unavailable for this selected attempt.':transcript?'Waiting for transcript events…':'No transcript output collected yet.'):''].filter(Boolean).join(' ');
   const fingerprint=JSON.stringify([events,info]);
   if(previous?.scope===scope&&state.fingerprint===fingerprint){const output=$('visual-'+kind+'-transcript');if(!output.clientHeight)state.visible=false;else if(!state.visible||state.follow)restoreVisualTranscriptPosition(kind,state);continue;}
   const holder=$('visual-'+kind+'-events');
