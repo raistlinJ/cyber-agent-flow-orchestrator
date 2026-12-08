@@ -3,6 +3,7 @@
 import json
 from copy import deepcopy
 from cyber_agent_flow_orchestrator.progress_visualization import build
+from cyber_agent_flow_orchestrator.sample_progress import build as build_sample_progress
 
 
 def save(root, name, value):
@@ -124,6 +125,32 @@ def fixture(root):
         ),
     )
     return row, task, monitor
+
+
+def test_released_solution_is_complete_in_run_log_and_hint_panel(tmp_path):
+    row, _, _ = fixture(tmp_path)
+    base = "evaluation/" + row["attempt_path"] + "/"
+    released = "A" * 4800 + "END OF SOLUTION"
+    event = dict(id="solution", step_id="s2", turn=7, at="2026-10-16T20:00:05Z",
+                 text=released, solution=True, reason="max_tries_before_solution")
+    save(tmp_path, base + "assistance.json", dict(events=[event]))
+    progress = build_sample_progress(tmp_path, {'workflow': {'id': 'test'}},
+                                     {'attempts': [row], 'planned_trials': 1},
+                                     'evaluating', True)
+    log = next(item['message'] for item in progress['events'] if item['kind'] == 'solution')
+    assert 'END OF SOLUTION' in log
+    assert '[Shortened' not in log
+    release = build(tmp_path, {}, [row])['trials'][0]['releases'][0]
+    assert release['text'] == released and not release['truncated']
+
+    event['text'] = 'B' * 16_001 + 'END OF SOLUTION'
+    save(tmp_path, base + "assistance.json", dict(events=[event]))
+    progress = build_sample_progress(tmp_path, {'workflow': {'id': 'test'}},
+                                     {'attempts': [row], 'planned_trials': 1},
+                                     'evaluating', True)
+    log = next(item['message'] for item in progress['events'] if item['kind'] == 'solution')
+    assert 'END OF SOLUTION' not in log and '[Shortened here;' in log
+    assert build(tmp_path, {}, [row])['trials'][0]['releases'][0]['truncated']
 
 
 def test_graph_states_dependencies_evidence_and_released_assistance(tmp_path):

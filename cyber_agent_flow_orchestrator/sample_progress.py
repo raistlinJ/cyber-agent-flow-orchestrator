@@ -9,6 +9,7 @@ PHASES = {'preparing': 'Preparing the guest workspace', 'uploading': 'Transferri
           'starting': 'Starting the guest worker', 'executing': 'Guest worker executing',
           'stopping': 'Stopping the guest worker', 'collecting': 'Collecting trial outputs',
           'collected': 'Scoring and exporting trial results'}
+RELEASE_LOG_LIMIT = 16_000
 
 
 def elapsed(start, end=None):
@@ -65,7 +66,13 @@ def build(root, journal, report, state, coordinator, *, include_transcript=False
             trial['progress_monitor_error'] = audit.get('progress_monitor_error')
             trial['facts_revealed'] = len(audit.get('revealed_fact_ids', []))
             for event in audit.get('events', []):
-                events.append(dict(at=event['at'], kind='hint', message=f"{row['trial_id']} · hint after turn {event['turn']} ({event['reason']}): {clean(event['text'])}"))
+                released = str(event.get('text') or '')
+                body = clean(released, RELEASE_LOG_LIMIT)
+                if len(released) > RELEASE_LOG_LIMIT:
+                    body += '\n[Shortened here; full released text is in the run bundle.]'
+                kind = 'solution' if event.get('solution') else 'hint'
+                reason = event.get('reason') or kind
+                events.append(dict(at=event['at'], kind=kind, message=f"{row['trial_id']} · {kind} after turn {event['turn']} ({reason}): {body}"))
         if row.get('progress_monitor_enabled'):
             monitor = row.get('progress_monitor', {})
             trial['progress_monitor'] = dict(planned_criteria=monitor.get('planned_criteria'), steps=monitor.get('steps', []), checks=len(monitor.get('checks', [])), latest=monitor.get('checks', [{}])[-1] if monitor.get('checks') else None, criteria={key:value['status'] for key,value in monitor.get('criteria', {}).items()})
