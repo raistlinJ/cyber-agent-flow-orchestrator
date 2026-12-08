@@ -22,6 +22,22 @@ function renderTranscriptText(target,event){
  text.textContent=readable.slice(0,8000)+suffix;
 
 }
+const transcriptEventExpansion=new Map();
+function renderTranscriptEvent(entry,event,scope,visual=false){
+ const type=String(event.type||'event'),seconds=event.elapsed_seconds;
+ const title=(Number.isFinite(seconds)?duration(seconds)+' · ':'')+type.slice(0,80);
+ const expandable=['prompt','response','reasoning'].includes(type);
+ entry.replaceChildren();
+ if(expandable){
+  const details=el('details',null,'transcript-event-detail');
+  const key=scope+'|'+type+'|'+String(seconds)+'|'+String(event.text||'').slice(0,120);
+  details.open=transcriptEventExpansion.get(key)||false;
+  details.addEventListener('toggle',()=>transcriptEventExpansion.set(key,details.open));
+  details.append(el('summary',title));renderTranscriptText(details,event);entry.append(details);
+ }else{
+  entry.append(el(visual?'h5':'h4',title));renderTranscriptText(entry,event);
+ }
+}
 const stageDetailExpansion=new Map();
 const stageDetailScroll=new Map();
 const transcriptSelection=new Map();
@@ -51,7 +67,7 @@ function renderTranscript(run,parent,kind='caf'){
   if(transcript?.warning)output.append(el('p',transcript.warning,'notice'));
   if(transcript?.truncated)output.append(el('p','Showing recent events. The full transcript is included in the run bundle.','small'));
   for(const event of transcript?.events||[]){
-   const entry=el('article',null,'transcript-event');entry.append(el('h4',(event.elapsed_seconds==null?'':duration(event.elapsed_seconds)+' · ')+event.type));renderTranscriptText(entry,event);output.append(entry);
+   const entry=el('article',null,'transcript-event');renderTranscriptEvent(entry,event,scrollKey);output.append(entry);
   }
   if(!transcript?.events?.length)output.append(el('p',transcript?.live?'Waiting for '+title.toLowerCase()+' events…':'No transcript events collected yet.','small'));
   const restore=()=>{output.scrollTop=previous?.follow!==false?output.scrollHeight:previous.top;stageDetailScroll.set(scrollKey,{top:output.scrollTop,follow:output.scrollHeight-output.clientHeight-output.scrollTop<40});restoring=false;};
@@ -342,10 +358,9 @@ function renderVisualTranscripts(run,graphTrial){
   $('visual-'+kind+'-info').textContent=info;$('visual-'+kind+'-info').hidden=!info;
   for(const [index,event] of events.entries()){
    const mark=JSON.stringify(event);let entry=holder.children[index];if(entry?.dataset.event===mark)continue;
-   if(!entry){entry=el('article',null,'visual-transcript-event');entry.append(el('h5'),el('pre'));holder.append(entry);}
+   if(!entry){entry=el('article',null,'visual-transcript-event');holder.append(entry);}
    entry.dataset.event=mark;entry.dataset.eventType=String(event.type||'event');
-   const seconds=event.elapsed_seconds;entry.querySelector('h5').textContent=(Number.isFinite(seconds)?duration(seconds)+' · ':'')+String(event.type||'event').slice(0,80);
-   renderTranscriptText(entry,event);
+   renderTranscriptEvent(entry,event,scope,true);
   }
   while(holder.children.length>events.length)holder.lastElementChild.remove();
   state.fingerprint=fingerprint;$('visual-'+kind+'-follow').checked=state.follow;

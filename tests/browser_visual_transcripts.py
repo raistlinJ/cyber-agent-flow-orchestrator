@@ -64,7 +64,7 @@ def main():
             assert caf_output.bounding_box()['height']>=caf.bounding_box()['height']-28
             assert page.locator('#visual-hint-unlock').bounding_box()['height']<=25
             expect(judge).to_contain_text('Judge trial 1 evidence 39')
-            readable=caf.locator('.visual-transcript-event > pre').first
+            readable=caf.locator('.visual-transcript-event pre').first
             expect(readable).to_contain_text('CAF trial 1 output 0')
             expect(readable).not_to_contain_text('"text":')
             expect(readable).to_contain_text('Turn: 0')
@@ -77,6 +77,23 @@ def main():
             }""")
             assert 'Action: verdict' in rendered and 'Status: satisfied' in rendered and 'Rationale: Observed proof' in rendered
             assert '"criteria"' not in rendered and 'Turn: 2' in rendered
+            trials[0]['transcript']['events'].extend([
+                dict(type='prompt',text=json.dumps(dict(text='Inspect supplied evidence before acting'))),
+                dict(type='response',text=json.dumps(dict(text='Read the configuration file first'))),
+            ])
+            page.locator('#refresh-run').click()
+            prompt=page.locator('#visual-caf-events details').filter(has=page.locator('summary',has_text='prompt')).last
+            response=page.locator('#visual-caf-events details').filter(has=page.locator('summary',has_text='response')).last
+            expect(prompt).to_be_visible()
+            expect(prompt).not_to_have_attribute('open','')
+            prompt.locator('summary').click()
+            expect(prompt).to_have_attribute('open','')
+            expect(prompt.locator('pre')).to_contain_text('Inspect supplied evidence before acting')
+            response.locator('summary').click()
+            expect(response.locator('pre')).to_contain_text('Read the configuration file first')
+            page.locator('#refresh-run').click()
+            expect(prompt).to_have_attribute('open','')
+            expect(response).to_have_attribute('open','')
             assert page.evaluate("transcriptReadableText(JSON.stringify({name:'execute_command',args:{command:'curl http://10.0.0.3/'},result:{stdout:'Observed token',exit_code:0}}))")== 'Name: execute_command\n\nArgs:\n  Command: curl http://10.0.0.3/\n\nResult:\n  Stdout: Observed token\n  \n  Exit code: 0'
             assert page.evaluate("transcriptReadableText('{incomplete')")=='{incomplete'
             expect(page.locator('#visual-caf-badge')).to_have_text('Active')

@@ -48,3 +48,23 @@ def test_judge_stream_includes_progress_reviews_and_final_review(tmp_path):
     assert result['live'] and len(result['events'])==2
     assert 'Intermediate' in result['events'][0]['text']
     assert 'Final verdict' in result['events'][1]['text']
+
+
+def test_model_exchange_survives_repeated_tool_status_updates(tmp_path):
+    attempt = tmp_path / 'attempt'
+    attempt.mkdir()
+    events = [{'type': 'prompt', 'text': 'Inspect the supplied evidence'}]
+    events += [{'type': 'tool_status', 'text': f'working {n} ' + 'x' * 1000}
+               for n in range(1200)]
+    events += [{'type': 'response', 'text': 'The evidence points to the next step'}]
+    events += [{'type': 'tool_call', 'name': 'read_file'}]
+    events += [{'type': 'tool_status', 'text': f'continuing {n} ' + 'x' * 1000}
+               for n in range(1200)]
+    (attempt / 'live-events.jsonl').write_text(''.join(json.dumps(event) + '\n' for event in events))
+    row = {'attempt_path': 'attempt', 'status': 'running'}
+    result = trial_transcript.build(tmp_path, row, True)
+    assert result['truncated']
+    assert [event['type'] for event in result['events']].count('prompt') == 1
+    assert [event['type'] for event in result['events']].count('response') == 1
+    assert any(event['type'] == 'tool_call' for event in result['events'])
+    assert len(result['events']) <= trial_transcript.MAX_EVENTS
