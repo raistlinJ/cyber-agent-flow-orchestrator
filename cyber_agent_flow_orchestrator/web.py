@@ -427,6 +427,7 @@ def handler(dashboard, *, auth, proxy_key, origin):
                          '/api/experiments/delete': 'delete experiments', '/api/experiments/run': 'run experiment', '/api/experiments/stop': 'stop experiment',
                          '/api/experiments/analyze-rerun': 'analyze experiment and create assisted rerun',
                          '/api/generated-helpers/review': 'review generated helper',
+                         '/api/experiments/recommend-resources': 'select experiment resources',
                          '/api/model-config': 'model settings', '/api/scenarios/list': 'list scenarios',
                          '/api/scenarios/references': 'load scenario reference', '/api/scenarios/tasks': 'load scenario tasks', '/api/samples/run': 'run sample',
                          '/api/roles': 'save VM roles', '/api/applications': 'application maintenance'}.get(path, 'request')
@@ -497,6 +498,14 @@ def handler(dashboard, *, auth, proxy_key, origin):
                         raise SampleRequestError('Supply run, analysis request and launch request IDs only')
                     self.respond(202, dashboard.analyze_and_rerun(
                         auth.access(token, revalidate=False), data['run_id'], data['request_id'], data['launch_request_id']))
+                elif path == '/api/experiments/recommend-resources' and getattr(dashboard, 'scoped', False) and auth.provider.name in ('pve', 'fusion', 'desktop'):
+                    if (set(data) != {'selection_id', 'judge', 'max_tools', 'max_guidance'}
+                            or not isinstance(data['selection_id'], str) or not isinstance(data['judge'], dict)
+                            or type(data['max_tools']) is not int or type(data['max_guidance']) is not int):
+                        raise SampleRequestError('Supply a scenario, judge settings and resource limits')
+                    self.respond(200, dashboard.scenarios.recommend_resources(
+                        auth.access(token, revalidate=False), data['selection_id'], data['judge'],
+                        data['max_tools'], data['max_guidance']))
                 elif path.startswith('/api/artifact-review/') and getattr(dashboard, 'scoped', False):
                     from .artifact_reviews import dispatch
                     self.respond(200, dispatch(dashboard, auth.access(token, revalidate=False),

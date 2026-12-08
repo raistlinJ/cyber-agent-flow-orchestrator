@@ -270,3 +270,36 @@ def test_unlimited_trial_time_settings_are_explicit():
         for invalid in (-1,False):
             with pytest.raises(scenarios.SampleRequestError):
                 scenarios.evaluation_settings(dict(settings,**{key:invalid}))
+
+
+def test_resource_recommendation_uses_public_tasks_and_current_inventory(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    from cyber_agent_flow_orchestrator import experiment_controls
+    from cyber_agent_flow_eval import resource_selection
+    controller = object.__new__(scenarios.ScenarioExperiments)
+    controller.root = tmp_path
+    controller.tasks = lambda access, selection_id: {
+        'tasks': [{'prompt': 'Inspect JBoss. FLAG{private}',
+                   'rubric': {'criteria': [{'requirement': 'Find a safe module.'}]}}],
+        'context': {'scenario': 'Authorized lab'},
+    }
+    controller.judge_settings = lambda judge, access, persist: {'enabled': True}
+    monkeypatch.setattr(scenarios, 'Workspace', lambda root, username: SimpleNamespace(roles=lambda: {'participant': 9403}))
+    monkeypatch.setattr(experiment_controls, 'participant_catalogue',
+                        lambda workspace, vmid: {'participant-vm': {'definitions': [{'name': 'msf_run'}]}})
+    monkeypatch.setattr(experiment_controls, 'participant_guidance_assets',
+                        lambda workspace, vmid, include_content: {'guide:jboss': {
+                            'name': 'JBoss', 'kind': 'playbook', 'content': 'Use a bounded search.'}})
+    seen = {}
+    def select(config, brief, tools, guidance, **limits):
+        seen.update(config=config, brief=brief, tools=tools, guidance=guidance, limits=limits)
+        return {'tools': ['msf_run'], 'guidance_assets': ['guide:jboss'], 'reason': 'Relevant',
+                'model': {'provider': 'openai', 'url': 'https://model.example/v1', 'name': 'judge'}}
+    monkeypatch.setattr(resource_selection, 'select_resources', select)
+    access = SimpleNamespace(username='tester', require_vm=lambda vmid: None, current=lambda: None)
+    result = controller.recommend_resources(access, 'a' * 64, {'enabled': True}, 4, 2)
+    assert result['scenario_id'] == 'a' * 64
+    assert seen['limits'] == {'max_tools': 4, 'max_guidance': 2}
+    assert seen['tools'] == [{'name': 'msf_run'}]
+    assert seen['guidance'][0]['id'] == 'guide:jboss'
+    assert 'FLAG{private}' not in str(seen['brief'])

@@ -105,6 +105,23 @@ def test_dynamic_participant_catalog_controls_tools_and_dangerous_approval(tmp_p
                  {'conditions': []}, extra)
 
 
+def test_judge_resource_selection_is_bound_to_exact_condition():
+    source = {'participant-vm': {'catalog': 'catalog.json', 'tools': ['nmap', 'msf_run']}}
+    selection = {'scenario_id': 'a' * 64, 'tools': ['nmap', 'msf_run'],
+                 'guidance_assets': [], 'reason': 'Map the service and inspect relevant modules.',
+                 'model': {'provider': 'openai', 'url': 'https://model.example/v1', 'name': 'judge'},
+                 'max_tools': 2, 'max_guidance': 0}
+    row = {'id': 'guided', 'source': 'participant-vm', 'tools': selection['tools'],
+           'resource_selection': selection}
+    value = {'conditions': [row]}
+    assert validate(value, {'conditions': []}, source) == value
+    with pytest.raises(SampleRequestError, match='no longer matches'):
+        validate({'conditions': [{**row, 'tools': ['nmap']}]}, {'conditions': []}, source)
+    with pytest.raises(SampleRequestError, match='no longer matches'):
+        validate({'conditions': [{**row, 'resource_selection': {**selection, 'reason': 'flag{secret}'}}]},
+                 {'conditions': []}, source)
+
+
 def test_selected_caf_guidance_assets_are_frozen_into_condition(tmp_path):
     runtime, cfg = {'conditions': [], 'execution': {}}, {}
     assets = {

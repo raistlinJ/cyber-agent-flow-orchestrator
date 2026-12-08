@@ -544,7 +544,7 @@ function renderWizardReview(){
  if(tasks.length)for(const [index,task] of tasks.entries()){const block=el('details');block.open=tasks.length===1;block.append(el('summary',task.name||task.id||'Task '+(index+1)),el('p',task.prompt||'No prompt available','wizard-review-prompt'),el('p',taskVerificationSummary(task),'small'),el('p','Required readiness: '+(task.required_checks||[]).join(', '),'small'));if(task.rubric?.criteria?.length){const criteria=el('ul');for(const item of task.rubric.criteria)criteria.append(el('li',item.description||item.requirement||item.id));block.append(criteria);}taskCard.append(block);}
  else taskCard.append(el('p',sample?.profile?.prompt||$('sample-prompt').value||'Select a task to review its prompt.','wizard-review-prompt'));
  const configCard=section('tools','Run configurations',[['Configurations',customConditions.length||((sample?.id==='tools-vs-helper')?2:1)],['Planned trials',(customConditions.length||((sample?.id==='tools-vs-helper')?2:1))*Number($('eval-repetitions').value)*(scenario?tasks.length:1)],['Dangerous-level actions',$('auto-approve-dangerous').checked?'Allowed for selected tools':'Require approval']]);
- if(customConditions.length)for(const row of customConditions){const details=el('details');details.append(el('summary',`${configurationName(row)} · ${row.tools.length} tools · ${(row.guidance_assets||[]).length} guidance documents`),el('p',row.tools.join(', ')||'No tools selected','wizard-review-prompt'));const assets=(snapshot?.participant_guidance_assets||[]).filter(item=>(row.guidance_assets||[]).includes(item.id));if(assets.length)details.append(el('p','Guidance: '+assets.map(item=>item.name).join(', ')));if(row.guidance)details.append(el('p',row.guidance,'wizard-review-prompt'));configCard.append(details);}
+ if(customConditions.length)for(const row of customConditions){const details=el('details');details.append(el('summary',`${configurationName(row)} · ${row.tools.length} tools · ${(row.guidance_assets||[]).length} guidance documents`),el('p',row.tools.join(', ')||'No tools selected','wizard-review-prompt'));const assets=(snapshot?.participant_guidance_assets||[]).filter(item=>(row.guidance_assets||[]).includes(item.id));if(assets.length)details.append(el('p','Guidance: '+assets.map(item=>item.name).join(', ')));if(row.resource_selection)details.append(el('p','Judge selection: '+row.resource_selection.reason,'wizard-review-prompt'));if(row.guidance)details.append(el('p',row.guidance,'wizard-review-prompt'));configCard.append(details);}
  else configCard.append(el('p',sample?.profile?.tools||'Use the sample’s preset tools and guidance.'));
  const helpers=[...selectedToolHelpers,...selectedGeneratedHelpers].map(id=>[...helperCatalogEntries(),...(snapshot?.generated_helpers||[])].find(item=>item.id===id)?.name||id);
  const helperCard=section('helpers','Helpers',[['Enabled helpers',helpers.join(', ')||'None']]);for(const helper of helperCatalogEntries().filter(item=>selectedToolHelpers.has(item.id)))helperCard.append(el('p',helper.name+' adds: '+(helper.added_tools||helper.tools||[]).join(', '),'small'));
@@ -665,6 +665,7 @@ function describeSample(){
  $('scenario-caf-scope').hidden=!scenario;
  $('scenario-allowed').required=scenario;
  renderEvaluationSettings(scenario,sample);
+ $('judge-resource-controls').hidden=!scenario;
  ensureParticipantCondition();renderConditions();
  $('experiment-description').textContent=scenario?'Deploy and evaluate an existing ScenarioForge scenario.':sample?.description||'';
  updateEvaluationBudget();
@@ -711,7 +712,7 @@ function describeScenarioSelection(){
  syncCreateExperiment();
  $('scenario-selection-info').textContent=choice?choice.path+' · '+choice.scenario+' · modified '+scenarioModifiedLabel(choice)+' · '+choice.chain_length+' Flow steps':'Select a saved scenario with a resolved Flow chain.';
 }
-$('scenario-selection').addEventListener('change',()=>{describeScenarioSelection();taskScenarioChanged();});
+$('scenario-selection').addEventListener('change',()=>{for(const row of customConditions)clearJudgeResourceSelection(row);describeScenarioSelection();taskScenarioChanged();});
 $('load-scenarios').addEventListener('click',async()=>{
  if(isBusy())return;
  operation='Loading saved scenarios from the ScenarioForge VM…';syncBusy();
@@ -720,7 +721,7 @@ $('load-scenarios').addEventListener('click',async()=>{
   const result=await dashboardJSON(response);if(!response.ok)throw Error(result.error||'Unable to load scenarios');
   showScenarioChoices(result);
   const newest=scenarioChoices.find(item=>item.resolved_chain);
-  if(newest){$('scenario-selection').value=newest.id;describeScenarioSelection();taskScenarioChanged();$('scenario-selection-info').textContent='Selected newest resolved scenario on VM '+result.vmid+': '+newest.path+' · '+newest.scenario+' · modified '+scenarioModifiedLabel(newest)+' · '+newest.chain_length+' Flow steps'+(result.truncated?' · searched the 50 newest matches':'');}
+  if(newest){$('scenario-selection').value=newest.id;for(const row of customConditions)clearJudgeResourceSelection(row);describeScenarioSelection();taskScenarioChanged();$('scenario-selection-info').textContent='Selected newest resolved scenario on VM '+result.vmid+': '+newest.path+' · '+newest.scenario+' · modified '+scenarioModifiedLabel(newest)+' · '+newest.chain_length+' Flow steps'+(result.truncated?' · searched the 50 newest matches':'');}
   else $('scenario-selection-info').textContent=result.items.length?'Saved XML files were found on VM '+result.vmid+', but none is executable. In Flag Sequencing, run Generate so values are resolved, Save XML, then reload.':'No saved XML found in '+result.roots.join(', ')+'.';
  }catch(error){$('scenario-selection-info').textContent=error.message;}
  finally{operation=null;syncBusy();schedulePoll();}
@@ -1000,6 +1001,7 @@ function rememberResourceDefaults(){
  const rows=customConditions.map(row=>({name:configurationName(row),tools:[...row.tools],guidance_assets:[...(row.guidance_assets||[])]}));
  try{localStorage.setItem(key,JSON.stringify(rows));}catch{}
 }
+function clearJudgeResourceSelection(row){if(row.resource_selection)delete row.resource_selection;}
 function restoreResourceDefaults(choice){
  const key=resourceDefaultsKey();if(!key)return;
  try{
@@ -1092,7 +1094,7 @@ function conditionToolPicker(row,choice){
  const holder=el('fieldset',null,'condition-tools'),legend=el('legend','Allowed tools'),definitions=new Map((choice.definitions||[]).map(item=>[item.name,item]));holder.append(legend);
  const tools=(choice.tools||[]).map(name=>({name,definition:definitions.get(name)||{}}));
  const toolbar=el('div',null,'condition-tool-toolbar'),search=el('input'),filter=el('select'),count=el('span',null,'tool-selection-count');search.type='search';search.placeholder='Search tools';search.setAttribute('aria-label','Search available tools');filter.setAttribute('aria-label','Filter tools');for(const [value,label] of [['all','All tools'],['selected','Selected'],['generated','Generated'],['guided','Has guide'],['dangerous','Dangerous'],['interactive','Interactive']])filter.add(new Option(label,value));
- const actions=el('div',null,'condition-tool-actions');for(const [label,choose] of [['Select visible',true],['Clear visible',false]]){const button=el('button',label);button.type='button';button.addEventListener('click',()=>{const values=selected();for(const item of visible)choose?values.add(item.name):values.delete(item.name);row.tools=tools.map(item=>item.name).filter(name=>values.has(name));rememberResourceDefaults();render();});actions.append(button);}toolbar.append(search,filter,count,actions);holder.append(toolbar);
+ const actions=el('div',null,'condition-tool-actions');for(const [label,choose] of [['Select visible',true],['Clear visible',false]]){const button=el('button',label);button.type='button';button.addEventListener('click',()=>{const values=selected();for(const item of visible)choose?values.add(item.name):values.delete(item.name);row.tools=tools.map(item=>item.name).filter(name=>values.has(name));clearJudgeResourceSelection(row);rememberResourceDefaults();render();});actions.append(button);}toolbar.append(search,filter,count,actions);holder.append(toolbar);
  const groups=el('div',null,'condition-tool-groups');holder.append(groups);let visible=[];
  const selected=()=>new Set(row.tools||[]),sync=()=>{count.textContent=`${selected().size} of ${tools.length} selected`;for(const group of groups.querySelectorAll('.tool-group')){const items=visible.filter(item=>(item.definition.category||'Other tools')===group.dataset.category);group.querySelector('summary').textContent=`${group.dataset.category} · ${items.filter(item=>selected().has(item.name)).length}/${items.length} selected`;}syncConditionOverview();syncCreateExperiment();};
  const matches=item=>{const query=search.value.trim().toLowerCase(),definition=item.definition,text=[item.name,definition.description,definition.category,definition.origin].join(' ').toLowerCase();if(query&&!text.includes(query))return false;const mode=filter.value;if(mode==='selected'&&!selected().has(item.name))return false;if(mode==='generated'&&definition.origin!=='generated')return false;if(mode==='guided'&&!definition.has_guide)return false;if(mode==='dangerous'&&definition.risk!=='dangerous')return false;if(mode==='interactive'&&definition.risk!=='interactive')return false;return true;};
@@ -1100,7 +1102,7 @@ function conditionToolPicker(row,choice){
   groups.replaceChildren();visible=tools.filter(matches);const grouped=new Map();for(const item of visible){const key=item.definition.category||'Other tools';if(!grouped.has(key))grouped.set(key,[]);grouped.get(key).push(item);}if(!visible.length){groups.append(el('p','No tools match this search and filter.','empty'));sync();return;}
   for(const [category,items] of grouped){const details=el('details',null,'tool-group');details.dataset.category=category;details.open=true;details.append(el('summary',category));const list=el('div',null,'tool-group-list');
    for(const {name,definition} of items){const markers=[];if(definition.risk&&definition.risk!=='standard')markers.push(el('span',definition.risk,'tool-risk '+definition.risk));if(definition.origin==='generated')markers.push(el('span','generated','tool-origin'));if(definition.has_guide)markers.push(el('span','guide','tool-origin guided'));
-    list.append(compactResource(name,selected().has(name),enabled=>{const values=selected();enabled?values.add(name):values.delete(name);row.tools=tools.map(item=>item.name).filter(tool=>values.has(tool));rememberResourceDefaults();if(filter.value==='selected')render();else sync();},resourceInfoButton(name,definition.description||'No description supplied by CAF.',[category,definition.risk&&definition.risk!=='standard'?'Action level: '+definition.risk:null,definition.has_guide?'A CAF tool guide is available.':null]),markers));
+    list.append(compactResource(name,selected().has(name),enabled=>{const values=selected();enabled?values.add(name):values.delete(name);row.tools=tools.map(item=>item.name).filter(tool=>values.has(tool));clearJudgeResourceSelection(row);rememberResourceDefaults();if(filter.value==='selected')render();else sync();},resourceInfoButton(name,definition.description||'No description supplied by CAF.',[category,definition.risk&&definition.risk!=='standard'?'Action level: '+definition.risk:null,definition.has_guide?'A CAF tool guide is available.':null]),markers));
    }details.append(list);groups.append(details);
   }sync();
  };
@@ -1109,9 +1111,9 @@ function conditionToolPicker(row,choice){
 function conditionGuidancePicker(row,assets){
  if(!assets?.length)return null;row.guidance_assets=row.guidance_assets||[];
  const holder=el('section',null,'condition-guidance-assets'),summary=el('h5'),body=el('div',null,'guidance-assets-body'),toolbar=el('div',null,'guidance-assets-toolbar'),search=el('input'),filter=el('select'),count=el('span',null,'tool-selection-count'),groups=el('div',null,'guidance-asset-groups');search.type='search';search.placeholder='Search guidance and documents';search.setAttribute('aria-label','Search CAF guidance');const kinds=[...new Map(assets.map(item=>[item.kind,item.label||item.kind])).entries()];filter.add(new Option('All types',''));for(const [kind,label] of kinds)filter.add(new Option(label,kind));filter.setAttribute('aria-label','Filter guidance types');
- let visible=[];const actions=el('div',null,'condition-tool-actions');for(const [label,choose] of [['Select visible',true],['Clear visible',false]]){const button=el('button',label);button.type='button';button.addEventListener('click',()=>{const values=new Set(row.guidance_assets);for(const item of visible)choose?values.add(item.id):values.delete(item.id);row.guidance_assets=assets.map(asset=>asset.id).filter(id=>values.has(id));rememberResourceDefaults();render();syncConditionOverview();syncCreateExperiment();});actions.append(button);}toolbar.append(search,filter,count,actions);body.append(toolbar,groups);holder.append(summary,body);
+ let visible=[];const actions=el('div',null,'condition-tool-actions');for(const [label,choose] of [['Select visible',true],['Clear visible',false]]){const button=el('button',label);button.type='button';button.addEventListener('click',()=>{const values=new Set(row.guidance_assets);for(const item of visible)choose?values.add(item.id):values.delete(item.id);row.guidance_assets=assets.map(asset=>asset.id).filter(id=>values.has(id));clearJudgeResourceSelection(row);rememberResourceDefaults();render();syncConditionOverview();syncCreateExperiment();});actions.append(button);}toolbar.append(search,filter,count,actions);body.append(toolbar,groups);holder.append(summary,body);
  const render=()=>{groups.replaceChildren();const query=search.value.trim().toLowerCase(),selected=new Set(row.guidance_assets);visible=assets.filter(item=>(!filter.value||item.kind===filter.value)&&(!query||[item.name,item.label,item.description,...(item.files||[])].join(' ').toLowerCase().includes(query)));summary.textContent=`Guidance and documents · ${selected.size} selected · ${assets.length} available`;count.textContent=`${selected.size} selected`;if(!visible.length){groups.append(el('p','No guidance matches this search and filter.','empty'));return;}
-  const grouped=new Map();for(const item of visible){const key=item.label||item.kind;if(!grouped.has(key))grouped.set(key,[]);grouped.get(key).push(item);}for(const [label,items] of grouped){const section=el('section',null,'guidance-asset-group'),list=el('div',null,'guidance-compact-list');section.append(el('h5',label));for(const item of items)list.append(compactResource(item.name,selected.has(item.id),enabled=>{const values=new Set(row.guidance_assets);enabled?values.add(item.id):values.delete(item.id);row.guidance_assets=assets.map(asset=>asset.id).filter(id=>values.has(id));rememberResourceDefaults();render();syncConditionOverview();syncCreateExperiment();},resourceInfoButton(item.name,item.description||`${label} supplied to the agent when selected.`,[(item.files||[]).join(', '),`${Math.max(1,Math.ceil((item.bytes||0)/1024))} KiB`])));section.append(list);groups.append(section);}
+  const grouped=new Map();for(const item of visible){const key=item.label||item.kind;if(!grouped.has(key))grouped.set(key,[]);grouped.get(key).push(item);}for(const [label,items] of grouped){const section=el('section',null,'guidance-asset-group'),list=el('div',null,'guidance-compact-list');section.append(el('h5',label));for(const item of items)list.append(compactResource(item.name,selected.has(item.id),enabled=>{const values=new Set(row.guidance_assets);enabled?values.add(item.id):values.delete(item.id);row.guidance_assets=assets.map(asset=>asset.id).filter(id=>values.has(id));clearJudgeResourceSelection(row);rememberResourceDefaults();render();syncConditionOverview();syncCreateExperiment();},resourceInfoButton(item.name,item.description||`${label} supplied to the agent when selected.`,[(item.files||[]).join(', '),`${Math.max(1,Math.ceil((item.bytes||0)/1024))} KiB`])));section.append(list);groups.append(section);}
  };
  search.addEventListener('input',render);filter.addEventListener('change',render);render();return holder;
 }
@@ -1272,7 +1274,7 @@ async function loadParticipantTools(){
    if(!response.ok)throw Error(data.error||'Unable to load participant tools');
    if(snapshot?.roles?.participant!==vmid)return;
    snapshot.condition_catalogs=snapshot.condition_catalogs||{};snapshot.condition_catalogs['participant-vm']={tools:data.tools.map(item=>item.name),definitions:data.tools};snapshot.participant_guidance_assets=data.guidance_assets||[];participantCatalogReady=true;
-   for(const row of customConditions){if(row.source==='participant-vm')row.tools=row.tools.filter(name=>data.tools.some(item=>item.name===name));row.guidance_assets=(row.guidance_assets||[]).filter(id=>snapshot.participant_guidance_assets.some(item=>item.id===id));}
+   for(const row of customConditions){if(row.source==='participant-vm')row.tools=row.tools.filter(name=>data.tools.some(item=>item.name===name));row.guidance_assets=(row.guidance_assets||[]).filter(id=>snapshot.participant_guidance_assets.some(item=>item.id===id));clearJudgeResourceSelection(row);}
    ensureParticipantCondition();renderConditions();
    $('participant-tools-status').textContent=`Loaded ${data.tools.length} tools and ${snapshot.participant_guidance_assets.length} CAF guidance assets from participant VM ${data.vmid}. Select what this experiment will use.`;
    if(data.generated_artifacts?.length){
@@ -1287,6 +1289,27 @@ async function loadParticipantTools(){
  participantToolsPromise=run();try{await participantToolsPromise;}finally{participantToolsPromise=null;}
 }
 $('load-participant-tools').addEventListener('click',()=>{if(!isBusy())loadParticipantTools();});
+
+$('judge-select-resources').addEventListener('click',async()=>{
+ const status=$('judge-resource-status'),row=activeCondition,selectionId=$('scenario-selection').value;
+ if(isBusy())return;
+ if(!row||!selectionId){status.textContent='Select a ScenarioForge scenario and run configuration first.';return;}
+ if(!$('judge-enabled').checked){status.textContent='Enable the LLM judge on the Judge page first.';return;}
+ for(const id of ['judge-resource-max-tools','judge-resource-max-guidance'])if(!$(id).checkValidity()){$(id).reportValidity();return;}
+ operation='Asking the judge to select tools and guidance…';status.textContent=operation;syncBusy();
+ try{
+  await finishDashboardRead();await loadSession();
+  const payload={selection_id:selectionId,judge:judgeSettings(),max_tools:Number($('judge-resource-max-tools').value),max_guidance:Number($('judge-resource-max-guidance').value)};
+  const response=await apiFetch('/api/experiments/recommend-resources',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrfToken},body:JSON.stringify(payload)}),data=await dashboardJSON(response);
+  if(!response.ok)throw Error(data.error||'Judge resource selection failed');
+  if(activeCondition!==row||$('scenario-selection').value!==selectionId)throw Error('Scenario or run configuration changed; request selection again.');
+  row.source='participant-vm';row.tools=data.tools;row.guidance_assets=data.guidance_assets;
+  row.resource_selection={scenario_id:data.scenario_id,tools:[...data.tools],guidance_assets:[...data.guidance_assets],reason:data.reason,model:data.model,max_tools:payload.max_tools,max_guidance:payload.max_guidance};
+  renderConditions();syncCreateExperiment();
+  status.textContent=`Selected ${data.tools.join(', ')}${data.guidance_assets.length?' and '+data.guidance_assets.length+' guidance item(s)':''}. ${data.reason}`;
+ }catch(error){status.textContent=error.message;}
+ finally{operation=null;syncBusy();schedulePoll();}
+});
 
 initExperimentWizard();
 

@@ -213,6 +213,12 @@
 
 /* Independent select/remove buttons share one run-configuration tile. */
 .condition-choice-wrap{position:relative;flex:0 0 220px;min-width:180px;max-width:280px}
+.condition-resource-selector{display:flex;align-items:end;flex-wrap:wrap;gap:10px;padding:13px;margin:12px 0;border:1px solid #b8d4ca;border-radius:8px;background:#f3faf6}
+.condition-resource-selector[hidden]{display:none}
+.condition-resource-selector label{display:grid;gap:4px;font-size:12px;font-weight:600}
+.condition-resource-selector input{width:90px}
+.condition-resource-selector button{min-height:38px}
+.condition-resource-selector p{flex-basis:100%;margin:0;line-height:1.5}
 .condition-choice-wrap .condition-choice{display:block;width:100%;height:100%;padding-right:44px!important}
 .condition-delete{position:absolute;top:7px;right:7px;display:grid;place-items:center;width:30px;height:30px;padding:0;border:0;border-radius:5px;background:transparent;color:var(--muted);cursor:pointer}
 .condition-delete:hover{color:#b32929;background:#fff0f0}

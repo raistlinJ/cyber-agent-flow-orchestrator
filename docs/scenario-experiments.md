@@ -11,6 +11,14 @@ Both bundled sample presets deploy their fixed ScenarioForge XML and evaluate th
 
 This initial option uses one repetition with baseline tools `nmap`, `curl`, and `python3`. It clears template trial-reset commands because those may belong to a different scenario. The XML's CORE connection is used for deployment; choosing a CoreVM role does not rewrite that connection. Stop requests take effect at stage/trial boundaries and leave the deployed scenario in place.
 
+## Judge-selected tools and guidance
+
+On **Agent tools and guidance**, load the participant catalog, select a ScenarioForge scenario, and enable the judge. Set the maximum number of tools (1–20) and guidance items (0–12), then choose **Ask judge to select for this configuration**. The judge receives the participant-visible task briefing, available tool descriptions, and short excerpts of available CAF guidance. It returns exact catalog names and IDs with a reason. The proposed choices fill only the active run configuration and remain editable before saving. Resource selection is a single preparation call; it does not change tools during a trial.
+
+The experiment freezes each configuration's actual tool and guidance choices. If you save a judge selection unchanged, its model, limits, choices, and reason are also saved in `inputs/resource-selections.json`. Editing a choice or changing the scenario clears the judge-selection record. Unknown names are rejected; a tool named `msf_search` cannot be selected unless it exists in the participant catalog. The current `msf_run` tool can issue Metasploit search commands. Generated MCP tools must have passed CAF's review before they appear in the participant catalog.
+
+For a comparison, keep the selected base tools and guidance the same in the assisted configurations, then vary only the reviewed generated artifacts selected for each assisted run.
+
 The saved XML is hash-checked before launch. Changes to the original selected file do not change the saved experiment. Run again creates a separate result using the same saved scenario and settings.
 
 ## Where XML is found

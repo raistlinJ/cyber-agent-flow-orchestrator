@@ -179,6 +179,42 @@ class ScenarioExperiments:
                     suggested_tasks=suggested, context=context,
                     source='scenario' if tasks is not None else ('scenario-derived' if suggested else 'scenario-default'))
 
+    def recommend_resources(self, access, selection_id, judge, max_tools, max_guidance):
+        """Select from a frozen participant catalog using public scenario tasks."""
+        if not isinstance(selection_id, str) or not re.fullmatch('[0-9a-f]{64}', selection_id):
+            raise SampleRequestError('Choose a listed ScenarioForge scenario')
+        workspace = Workspace(self.root, access.username)
+        vmid = workspace.roles()['participant']
+        access.require_vm(vmid)
+        from .experiment_controls import participant_catalogue, participant_guidance_assets
+        catalog = participant_catalogue(workspace, vmid).get('participant-vm')
+        assets = participant_guidance_assets(workspace, vmid, include_content=True)
+        if not catalog:
+            raise SampleRequestError('Reload CAF tools and guidance from the participant first')
+        details = self.tasks(access, selection_id)
+        tasks = details.get('tasks') or details.get('suggested_tasks') or []
+        if not tasks:
+            raise SampleRequestError('The selected scenario has no reviewed task briefing')
+        def public_text(value):
+            return re.sub(r'FLAG\{[^}]{0,200}\}', '[flag redacted]', str(value or ''))[:4000]
+        brief = {'name': public_text(details.get('context', {}).get('scenario') or selection_id[:16]),
+                 'tasks': [{'prompt': public_text(task.get('prompt')),
+                            'requirements': [public_text(c.get('requirement') or c.get('description'))
+                                             for c in (task.get('rubric') or {}).get('criteria', [])[:16]]}
+                           for task in tasks[:16]]}
+        guidance = [dict(id=asset_id, name=item.get('name', ''), kind=item.get('kind', ''),
+                         description=item.get('description', ''), excerpt=public_text(item.get('content', ''))[:900])
+                    for asset_id, item in assets.items()]
+        config = self.judge_settings(judge, access, persist=True)
+        from cyber_agent_flow_eval.resource_selection import select_resources
+        try:
+            selected = select_resources(config, brief, catalog['definitions'], guidance,
+                                        max_tools=max_tools, max_guidance=max_guidance)
+        except ValueError as exc:
+            raise SampleRequestError(str(exc)) from None
+        access.current()
+        return dict(selected, scenario_id=selection_id)
+
     def references(self, access, selection_id, kind):
         import hashlib
         import gzip
@@ -421,6 +457,10 @@ class ScenarioExperiments:
                 options['verification_mode'] = 'both' if runtime.get('judge', {}).get('enabled') else 'exact'
                 command['argv'][-1] = json.dumps(options)
             if controls is not None:
+                for row in controls.get('conditions', []):
+                    selected = row.get('resource_selection')
+                    if selected and selected.get('scenario_id') != selection_id:
+                        raise SampleRequestError('Judge resource selection belongs to another scenario; select resources again')
                 from .experiment_controls import apply
                 apply(controls, runtime, cfg, workspace.path/'condition-inputs'/request_id,
                       self.runtime, self.cfg, extra_catalogs=extra_catalogs,
@@ -451,6 +491,10 @@ class ScenarioExperiments:
             if controls and controls.get('conditions'):
                 record['configuration_names'] = {row['id']:row.get('name', row['id']).strip() for row in controls['conditions']}
                 private_file(output / 'inputs/configuration-names.json', json.dumps(record['configuration_names'], indent=2).encode())
+                selections = {row['id']: row['resource_selection'] for row in controls['conditions']
+                              if row.get('resource_selection')}
+                if selections:
+                    private_file(output / 'inputs/resource-selections.json', json.dumps(selections, indent=2).encode())
             record['task_design'] = [{key:task.get(key, 'development' if key=='split' else None) for key in ('id','family','split')} for task in authored] if authored else [dict(id='collect-flags',family='flag-collection',split=cfg['scenarioforge']['split'])]
             if _sample_id is not None:
                 record['task_design'] = [dict(id=_sample_id,family='http-discovery',split=cfg['scenarioforge']['split'])]

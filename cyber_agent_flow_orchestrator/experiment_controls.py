@@ -156,6 +156,7 @@ def validate(value, runtime, extra_catalogs=None, guidance_assets=None, generate
             "tools",
             "guidance",
             "guidance_assets",
+            "resource_selection",
         }:
             raise SampleRequestError("Unknown condition fields")
         if (
@@ -195,6 +196,26 @@ def validate(value, runtime, extra_catalogs=None, guidance_assets=None, generate
                 or len(set(selected_assets)) != len(selected_assets)
                 or set(selected_assets) - set(guidance_assets or {})):
             raise SampleRequestError('Select CAF guidance available in the participant snapshot')
+        selection = row.get('resource_selection')
+        if selection is not None:
+            if (row['source'] != 'participant-vm' or not isinstance(selection, dict)
+                    or set(selection) != {'scenario_id', 'tools', 'guidance_assets', 'reason', 'model', 'max_tools', 'max_guidance'}
+                    or not isinstance(selection['scenario_id'], str)
+                    or not re.fullmatch(r'[0-9a-f]{64}', selection['scenario_id'])
+                    or selection['tools'] != row['tools']
+                    or selection['guidance_assets'] != selected_assets
+                    or not isinstance(selection['reason'], str)
+                    or not selection['reason'].strip() or len(selection['reason']) > 2000
+                    or re.search(r'flag\{', selection['reason'], re.I)
+                    or type(selection['max_tools']) is not int or not 1 <= selection['max_tools'] <= 20
+                    or type(selection['max_guidance']) is not int or not 0 <= selection['max_guidance'] <= 12
+                    or len(row['tools']) > selection['max_tools']
+                    or len(selected_assets) > selection['max_guidance']
+                    or not isinstance(selection['model'], dict)
+                    or set(selection['model']) != {'provider', 'url', 'name'}
+                    or any(not isinstance(value, str) or not value or len(value) > 500
+                           for value in selection['model'].values())):
+                raise SampleRequestError('Judge resource selection no longer matches this configuration')
     return deepcopy(value)
 
 
